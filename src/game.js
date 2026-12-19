@@ -9,8 +9,8 @@ const GRAVITY = 26;
 const MOVE_SPEED = 6.25;
 const JUMP_SPEED = 9.55;
 const BOUNCE_SPEED = 12.8;
-const SPIN_TIME = 0.4;
-const SPIN_COOLDOWN = 0.52;
+const SPIN_TIME = 0.42;
+const SPIN_COOLDOWN = 0.44;
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -53,6 +53,17 @@ export class Game {
     this.playerShadow = this.charArt.makeShadow(0.55);
     this.playerShadow.visible = false;
     this.scene.add(this.playerShadow);
+    this.akuModel = this.makeAkuAku();
+    this.akuModel.visible = false;
+    this.scene.add(this.akuModel);
+    this.spinRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.72, 1.42, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.spinRing.rotation.x = -Math.PI / 2;
+    this.spinRing.visible = false;
+    this.spinRing.renderOrder = 3;
+    this.scene.add(this.spinRing);
 
     // particles
     this.particles = [];
@@ -107,6 +118,56 @@ export class Game {
     };
   }
 
+  makeAkuAku() {
+    const g = new THREE.Group();
+    const wood = this.charArt.mat(0xc98a3c);
+    const darkWood = this.charArt.mat(0x6b3a16);
+    const green = this.charArt.mat(0x4fae4a);
+    const red = this.charArt.mat(0xd84a32);
+    const yellow = this.charArt.mat(0xffe37a);
+    const black = this.charArt.mat(0x1c120c);
+    const white = this.charArt.mat(0xfff4d6);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), wood);
+    face.scale.set(0.9, 1.15, 0.4);
+    face.position.z = 0.05;
+    g.add(face);
+    const rim = new THREE.Mesh(new THREE.SphereGeometry(0.54, 10, 8), darkWood);
+    rim.scale.set(0.94, 1.19, 0.3);
+    rim.position.z = -0.06;
+    g.add(rim);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.16), green);
+    brow.position.set(0, 0.34, 0.28);
+    g.add(brow);
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), yellow);
+      eye.position.set(sx * 0.23, 0.12, 0.3);
+      g.add(eye);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), black);
+      pupil.position.set(sx * 0.23, 0.1, 0.42);
+      g.add(pupil);
+      const feather = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 5), sx < 0 ? green : red);
+      feather.position.set(sx * 0.34, 0.72, -0.05);
+      feather.rotation.z = -sx * 0.55;
+      g.add(feather);
+    }
+    const featherMid = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.7, 5), yellow);
+    featherMid.position.set(0, 0.8, -0.1);
+    g.add(featherMid);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), darkWood);
+    nose.position.set(0, -0.04, 0.36);
+    g.add(nose);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.17, 0.12), black);
+    mouth.position.set(0, -0.38, 0.28);
+    g.add(mouth);
+    for (let i = 0; i < 4; i++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.08), white);
+      tooth.position.set(-0.17 + i * 0.113, -0.36, 0.35);
+      g.add(tooth);
+    }
+    g.scale.setScalar(0.72);
+    return g;
+  }
+
   // ── Input ──
   _bindKeys() {
     const movement = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyK', 'ShiftLeft', 'ShiftRight']);
@@ -135,8 +196,12 @@ export class Game {
   }
   updateKeyboardAxes() {
     const k = this.input.keys;
-    this.input.keysX = (k.has('ArrowRight') || k.has('KeyD') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0);
-    this.input.keysZ = (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0) - (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0);
+    const right = k.has('ArrowRight') || k.has('KeyD') ? 1 : 0;
+    const left = k.has('ArrowLeft') || k.has('KeyA') ? 1 : 0;
+    const up = k.has('ArrowUp') || k.has('KeyW') ? 1 : 0;
+    const down = k.has('ArrowDown') || k.has('KeyS') ? 1 : 0;
+    this.input.keysX = right - left;
+    this.input.keysZ = up - down;
   }
   setStick(x, z) {
     this.input.touchX = x;
@@ -187,6 +252,7 @@ export class Game {
 
   // ── Cleanup ──
   cleanupLevel() {
+    this.clearHazards();
     this.worldRoot.clear();
     if (this.remoteModel) {
       this.scene.remove(this.remoteModel);
@@ -211,6 +277,8 @@ export class Game {
     this.fruitLeafMesh = null;
     this.playerModel.visible = false;
     this.playerShadow.visible = false;
+    if (this.akuModel) this.akuModel.visible = false;
+    if (this.spinRing) this.spinRing.visible = false;
     this.playerLight.intensity = 0;
   }
 
@@ -364,8 +432,9 @@ export class Game {
     this.elapsed = 0;
     this.finishPending = false;
     this.finishTimer = 0;
+    this.finishBaseY = 0;
     this.shake = 0;
-    this.hazards = [];
+    this.clearHazards();
     this.rockTimer = 1.8 + Math.random();
     this.spawnAccum = 0;
     this.state = 'playing';
@@ -551,7 +620,7 @@ export class Game {
       b.deadTimer = 1.35;
       b.hp = 0;
       this.cb.onBoss?.(null);
-      this.hazards = [];
+      this.clearHazards();
       this.finishPending = true;
       this.finishTimer = 1.2;
     }
@@ -573,16 +642,10 @@ export class Game {
       }
       case 'crate': {
         const c = d.crates[msg.id];
-        if (c && c.alive) {
+        if (c && c.alive && c.type !== 'tnt') {
           this.applyingRemote = true;
-          c.alive = false;
-          c.mesh.visible = false;
-          this.player.cratesBroken++;
-          this.sfx('crate');
-          this.spawnParticles(c.x, c.y, c.z, 0xc98a4a, 7, 4, 0.95, 16);
-          this.spawnParticles(c.x, c.y, c.z, 0x7a4a22, 3, 3, 0.75, 16);
+          this.breakCrate(c, 'remote');
           this.applyingRemote = false;
-          this.cb.onHud?.(this.hudState());
         }
         break;
       }
@@ -625,6 +688,8 @@ export class Game {
           e.mesh.visible = false;
           this.spawnParticles(e.x, e.y + 0.5, e.z, colors[e.type] || 0xffffff, 9, 5, 0.95, 14);
           this.sfx('stomp');
+          this.addFruit(1);
+          this.cb.onHud?.(this.hudState());
         }
         break;
       }
@@ -632,8 +697,10 @@ export class Game {
         const f = d.fruits[msg.id];
         if (f && !f.taken) {
           f.taken = true;
+          this.addFruit(1);
           this.spawnParticles(f.x, f.y, f.z, 0xff9a2e, 5, 2.5, 0.7, 8);
           this.sfx('fruit');
+          this.cb.onHud?.(this.hudState());
         }
         break;
       }
@@ -802,6 +869,7 @@ export class Game {
     if (p.dead) return;
     p.lives = Math.max(0, p.lives - 1);
     p.deaths++;
+    p.masks = 0;
     p.dead = true;
     p.deadTimer = 0;
     p.spinActive = false;
@@ -820,7 +888,9 @@ export class Game {
     p.grounded = true; p.ground = null;
     p.invuln = 1.8; p.spinActive = false; p.spinCooldown = 0; p.coyote = 0;
     p.anim = 0; p.airborne = false;
-    this.hazards = [];
+    this.input.jumpBuf = 0;
+    this.input.spinBuf = 0;
+    this.clearHazards();
     if (this.d && this.d.boss && this.d.boss.alive) {
       const b = this.d.boss;
       b.state = 'idle'; b.timer = 1.5; b.lastHitSpinId = p.spinId;
@@ -850,7 +920,9 @@ export class Game {
     } else if (c.type === 'basic') {
       this.addFruit(1); this.sfx('fruit');
     } else if (c.type === 'mystery') {
-      const r = Math.random();
+      // deterministic per crate so both co-op phones get the same prize
+      const idx = this.d.crates.indexOf(c);
+      const r = (((idx + 1) * 2654435761 + (this.def ? this.def.seed : 1) * 40503) >>> 0) / 4294967296;
       if (r < 0.45) { this.addFruit(4); this.sfx('fruit'); }
       else if (r < 0.7) { this.giveMask(); this.toast('AKU AKU!'); }
       else if (r < 0.92) { this.addFruit(8); this.sfx('fruit'); this.toast('WUMPA JACKPOT!'); }
@@ -985,7 +1057,7 @@ export class Game {
           e.x = clamp(expLerp(e.x, p.x, 1.4, dt), e.bounds.cx - e.bounds.halfW, e.bounds.cx + e.bounds.halfW);
           e.mesh.position.set(e.x, e.floorY + Math.abs(Math.sin(e.phase * 5)) * 0.06, e.z);
           e.mesh.rotation.y = Math.PI;
-          if (e.z < p.z - 9 || e.z < e.bounds.zMin - 2.5) { e.alive = false; e.mesh.visible = false; continue; }
+          if (e.z < p.z - 9 || e.z < e.bounds.zMin) { e.alive = false; e.mesh.visible = false; continue; }
         }
       } else if (e.type === 'drone') {
         const amp = Math.min(2.2, e.bounds.halfW * 0.9);
@@ -1010,7 +1082,7 @@ export class Game {
       const vertOverlap = e.type === 'drone'
         ? Math.abs((p.y + 0.9) - (e.y + 0.4)) < 1.05
         : p.y < e.floorY + enemyHeight && p.y + 1.4 > e.floorY;
-      if (dist < 0.72 + e.radius && vertOverlap) {
+      if (dist < 0.58 + e.radius && vertOverlap) {
         if (e.type !== 'drone' && p.vy < -1.0 && p.y > e.floorY + 0.55) {
           this.killEnemy(e, 'stomp');
           p.vy = 7.8;
@@ -1028,6 +1100,16 @@ export class Game {
   }
 
   // ── Hazards (rolling boulders + boss attacks) ──
+  clearHazards() {
+    for (const h of this.hazards || []) {
+      h.mesh?.parent?.remove(h.mesh);
+      if (h.mark) h.mark.parent?.remove(h.mark);
+      h.geo?.dispose?.();
+      h.markGeo?.dispose?.();
+    }
+    this.hazards = [];
+  }
+
   spawnRock(x, z, opts = {}) {
     const art = this.levelArt;
     const mesh = art.makeEnemy('boulder');
@@ -1103,10 +1185,18 @@ export class Game {
     if (!d.boss && this.def.boulders && !p.dead && !this.finishPending) {
       this.rockTimer -= dt;
       if (this.rockTimer <= 0 && p.z < d.goalZ - 8) {
-        this.rockTimer = 1.55 + Math.random() * 0.9;
-        const lane = [-1.6, 0, 1.6][Math.floor(Math.random() * 3)];
-        const x = clamp(lerp(p.x, lane, 0.6), -2.2, 2.2);
-        this.spawnRock(x, p.z + 17 + Math.random() * 4, { speed: 8.0 + Math.min(2.0, this.def.id * 0.04) });
+        this.rockTimer = 2.15 + Math.random() * 1.05;
+        const spawnZ = p.z + 18 + Math.random() * 4;
+        // find the path surface under the spawn point so boulders stay on the track
+        let path = null;
+        for (const s of d.surfaces) {
+          if (s.decorIsland || Math.abs(s.cx) > 2.2) continue;
+          if (spawnZ >= s.minZ - 2.5 && spawnZ <= s.maxZ + 2.5 && (!path || s.top > path.top)) path = s;
+        }
+        const half = path ? Math.max(0.25, path.width / 2 - 0.85) : 1.1;
+        const lane = [-1.3, 0, 1.3][Math.floor(Math.random() * 3)] * (half < 1.3 ? half / 1.3 : 1);
+        const x = clamp(lerp(p.x, lane, 0.6), -half, half);
+        this.spawnRock(x, spawnZ, { speed: 7.2 + Math.min(1.6, this.def.id * 0.03), y: path ? path.top : undefined });
       }
     }
 
@@ -1123,18 +1213,22 @@ export class Game {
         h.z += h.vz * dt;
         h.spin += dt * 5;
         const gy = groundHeightAt(d, h.x, h.z, h.y + 3.0);
-        if (gy !== null) h.y = gy;
+        if (gy !== null) { h.y = gy; h.vy = 0; }
+        else {
+          h.vy = (h.vy || 0) - 22 * dt;
+          h.y += h.vy * dt;
+        }
         h.mesh.position.set(h.x, h.y + 0.85, h.z);
         h.mesh.rotation.x -= dt * 5;
         h.mesh.rotation.z += h.vx * dt * 0.8;
         if (!p.dead && !this.finishPending) {
           const dist = Math.hypot(p.x - h.x, p.z - h.z);
-          if (dist < 0.9 + 0.35 && p.y < h.y + 1.18 && p.y + 1.3 > h.y) {
+          if (dist < 0.78 + 0.28 && p.y < h.y + 1.08 && p.y + 1.3 > h.y) {
             this.damagePlayer(h.x, h.z);
           }
         }
-        // remove when well behind the player / off the level
-        if (h.life <= 0 || h.z < p.z - 14 || h.x < -9 || h.x > 9) {
+        // remove when well behind the player / off the level / fallen into a pit
+        if (h.life <= 0 || h.z < p.z - 14 || h.x < -9 || h.x > 9 || h.y < (this.levelArt?.theme.waterY ?? -2) - 2.2) {
           h.mesh.parent?.remove(h.mesh);
         } else alive.push(h);
       } else if (h.type === 'shock') {
@@ -1145,7 +1239,7 @@ export class Game {
         h.mesh.rotation.z += dt * 1.5;
         if (!p.dead && !this.finishPending && !h.hit) {
           const dist = Math.hypot(p.x - h.x, p.z - h.z);
-          if (Math.abs(dist - h.radius) < 0.55 && p.y < 0.95) {
+          if (Math.abs(dist - h.radius) < 0.6 && p.y < 0.62) {
             h.hit = true;
             this.damagePlayer(h.x, h.z);
           }
@@ -1160,7 +1254,7 @@ export class Game {
         h.mesh.scale.setScalar(0.85 + Math.sin(this.time * 22 + h.x) * 0.15);
         if (!p.dead && !this.finishPending) {
           const dist = Math.hypot(p.x - h.x, p.z - h.z);
-          if (dist < h.radius + 0.42 && p.y < h.y + 0.1 && p.y + 1.4 > h.y) {
+          if (dist < h.radius + 0.34 && p.y < h.y - 0.08 && p.y + 1.3 > h.y - 0.35) {
             this.spawnParticles(h.x, h.y, h.z, 0xff5a4a, 6, 3, 0.8);
             h.mesh.parent?.remove(h.mesh); h.geo?.dispose?.();
             this.damagePlayer(h.x, h.z);
@@ -1215,8 +1309,7 @@ export class Game {
       b.deadTimer = 0;
       p.invuln = 3;
       this.sfx('bossDown');
-      this.hazards.forEach((h) => { h.mesh?.parent?.remove(h.mesh); if (h.mark) h.mark.parent?.remove(h.mark); });
-      this.hazards = [];
+      this.clearHazards();
       this.finishPending = true;
       this.finishTimer = 2.0;
       this.toast(`${b.def.name.toUpperCase()} DEFEATED!`);
@@ -1238,6 +1331,11 @@ export class Game {
     const type = b.def.type;
     const phase = b.maxHp - b.hp;
     const spawns = [];
+    // In co-op, alternate attacks between the host and the guest so both players get action.
+    b.attackIndex = (b.attackIndex || 0) + 1;
+    const guest = (this.coop && this.coop.role === 'host' && this.remotePlayer && !this.remotePlayer.dead && this.coop.net?.isConnected)
+      ? this.remotePlayer : null;
+    const target = guest && b.attackIndex % 2 === 1 ? guest : p;
     if (type === 'slam') {
       this.sfx('hit');
       this.shake = Math.max(this.shake, 0.35);
@@ -1248,16 +1346,16 @@ export class Game {
       this.spawnParticles(0, 0.5, 9.5, 0xd9a26b, 12, 5, 1.4, 14);
     } else if (type === 'boulder') {
       const n = 2 + (phase >= 2 ? 1 : 0);
-      const dx = p.x - b.x, dz = p.z - b.z;
+      const dx = target.x - b.x, dz = target.z - b.z;
       const base = Math.atan2(dx, dz);
       for (let i = 0; i < n; i++) {
-        const ang = base + (i - (n - 1) / 2) * 0.24;
-        const speed = 7.2 + phase * 0.5;
+        const ang = base + (i - (n - 1) / 2) * 0.26;
+        const speed = 6.6 + phase * 0.45;
         spawns.push({
           fn: 'rock',
           args: {
             x: b.x, z: b.z - 0.8,
-            opts: { vx: Math.sin(ang) * speed, vz: Math.cos(ang) * speed, y: 0, life: 5, fromBoss: true, delay: i * 0.18 },
+            opts: { vx: Math.sin(ang) * speed, vz: Math.cos(ang) * speed, y: 0, life: 5.2, fromBoss: true, delay: i * 0.24 },
           },
         });
       }
@@ -1266,12 +1364,12 @@ export class Game {
       const n = 3;
       const used = [];
       for (let i = 0; i < n; i++) {
-        let tx = p.x, tz = p.z;
+        let tx = target.x, tz = target.z;
         if (i > 0) {
           for (let tries = 0; tries < 8; tries++) {
             const ox = (Math.random() * 2 - 1) * 3.2;
             const oz = (Math.random() * 2 - 1) * 2.6;
-            tx = clamp(p.x + ox, -7.5, 7.5); tz = clamp(p.z + oz, 1.5, 19);
+            tx = clamp(target.x + ox, -7.5, 7.5); tz = clamp(target.z + oz, 1.5, 19);
             if (used.every(([ux, uz]) => Math.hypot(ux - tx, uz - tz) > 1.7)) break;
           }
         }
@@ -1281,17 +1379,17 @@ export class Game {
       this.sfx('spin');
     } else {
       const n = 3 + (phase >= 2 ? 1 : 0) + (phase >= 3 ? 1 : 0);
-      const dx = p.x - b.x, dz = p.z - b.z;
+      const dx = target.x - b.x, dz = target.z - b.z;
       const base = Math.atan2(dx, dz);
       for (let i = 0; i < n; i++) {
-        const ang = base + (i - (n - 1) / 2) * (0.19 + phase * 0.02);
-        const speed = 6.6 + phase * 0.5;
+        const ang = base + (i - (n - 1) / 2) * (0.2 + phase * 0.02);
+        const speed = 6.1 + phase * 0.4;
         spawns.push({
           fn: 'orb',
           args: {
             x: b.x + Math.sin(ang) * 1.2, y: 1.25, z: b.z + Math.cos(ang) * 1.2 - 0.6,
             vx: Math.sin(ang) * speed, vz: Math.cos(ang) * speed,
-            opts: { color: 0xff4a5a, radius: 0.3, delay: i * 0.07 },
+            opts: { color: 0xff4a5a, radius: 0.3, delay: i * 0.09 },
           },
         });
       }
@@ -1331,9 +1429,6 @@ export class Game {
       mesh.position.x = b.x + Math.sin(b.deadTimer * 20) * 0.08;
       const s = Math.max(0.35, 1 - b.deadTimer * 0.25);
       mesh.scale.setScalar(s);
-      if (b.deadTimer > 1.3 && this.finishTimer <= 0 && this.finishPending) {
-        this.finishTimer = 0.25;
-      }
       return;
     }
 
@@ -1476,6 +1571,9 @@ export class Game {
     if (this.finishPending) return;
     this.finishPending = true;
     this.finishTimer = 1.25;
+    const fp = this.player;
+    const sup = this.d ? findSupport(this.d, fp.x, fp.z, fp.y + 0.3) : null;
+    this.finishBaseY = sup ? sup.top : fp.y;
     if (this.coop && !fromRemote && !this.applyingRemote) this.sendNet({ t: 'finish' });
     this.sfx('complete');
     const p = this.player;
@@ -1523,7 +1621,7 @@ export class Game {
     if (p.dead) {
       p.deadTimer += dt;
       p.vy -= GRAVITY * 0.55 * dt;
-      p.y += p.vy * dt;
+      p.y = Math.max(-5, p.y + p.vy * dt);
       p.z += p.vz * dt;
       p.x += p.vx * dt;
       this.playerModel.position.set(p.x, p.y, p.z);
@@ -1547,13 +1645,14 @@ export class Game {
     }
 
     if (this.finishPending) {
-      // little victory hop for the player
+      // little victory hop on whatever floor the player finished on
+      const baseY = Number.isFinite(this.finishBaseY) ? this.finishBaseY : 0;
       p.vx = expLerp(p.vx, 0, 8, dt);
       p.vz = expLerp(p.vz, 0, 8, dt);
       if (p.grounded) { p.vy = 5.5; p.grounded = false; }
       p.vy -= GRAVITY * dt;
       p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt;
-      if (p.y <= 0 && p.z < 17) { p.y = 0; p.vy = 0; p.grounded = true; }
+      if (p.y <= baseY) { p.y = baseY; p.grounded = true; p.vy = 5.2; p.grounded = false; }
       p.anim += dt * 10;
       this.animatePlayer(dt);
       return;
@@ -1591,8 +1690,8 @@ export class Game {
     }
 
     // horizontal movement
-    const targetVx = ix * MOVE_SPEED * (p.spinActive ? 0.82 : 1);
-    const targetVz = iz * MOVE_SPEED * (p.spinActive ? 0.82 : 1);
+    const targetVx = ix * MOVE_SPEED * (p.spinActive ? 0.94 : 1);
+    const targetVz = iz * MOVE_SPEED * (p.spinActive ? 0.94 : 1);
     let accel;
     if (p.grounded) accel = d.slippery ? 8.5 : 48;
     else accel = 21;
@@ -1725,8 +1824,7 @@ export class Game {
     const parts = model.userData.parts;
     model.position.set(p.x, p.y, p.z);
 
-    // blink while invulnerable
-    model.visible = !(p.invuln > 0 && !p.dead && Math.floor(this.time * 22) % 2 === 0 && p.invuln < 3.2 && p.masks === 0 && false);
+    // Blink briefly after taking damage / respawning (never while winning).
     if (p.invuln > 0 && p.invuln < 3.2 && Math.floor(this.time * 20) % 2 === 0 && !p.dead && !this.finishPending) {
       model.visible = false;
     } else {
@@ -1801,6 +1899,33 @@ export class Game {
       this.playerShadow.material.opacity = clamp(0.34 - h * 0.025, 0.08, 0.34);
     } else {
       this.playerShadow.visible = false;
+    }
+
+    // Aku Aku mask orbits Crash while a mask shield is active
+    if (this.akuModel) {
+      const showAku = p.masks > 0 && !p.dead && !this.finishPending && this.state === 'playing';
+      this.akuModel.visible = showAku;
+      if (showAku) {
+        const a = this.time * 2.6;
+        this.akuModel.position.set(
+          p.x + Math.sin(a) * 0.95,
+          p.y + 1.85 + Math.sin(this.time * 3.4) * 0.12,
+          p.z + Math.cos(a) * 0.5 - 0.15,
+        );
+        this.akuModel.rotation.y = Math.PI + Math.sin(a) * 0.5;
+        this.akuModel.rotation.z = Math.sin(this.time * 2.2) * 0.08;
+      }
+    }
+    // spin blur ring
+    if (this.spinRing) {
+      const showSpin = p.spinActive && !p.dead && !this.finishPending && this.state === 'playing';
+      this.spinRing.visible = showSpin;
+      if (showSpin) {
+        this.spinRing.position.set(p.x, p.y + 0.86, p.z);
+        this.spinRing.rotation.z = p.spinTime * 34;
+        this.spinRing.scale.setScalar(0.82 + (1 - p.spinTime / SPIN_TIME) * 0.22);
+        this.spinRing.material.opacity = 0.2 + Math.min(1, p.spinTime / SPIN_TIME) * 0.25;
+      }
     }
   }
 
@@ -2040,7 +2165,7 @@ export class Game {
         if (this.player.dead) {
           this.player.deadTimer += dt;
           this.player.vy -= GRAVITY * 0.55 * dt;
-          this.player.y += this.player.vy * dt;
+          this.player.y = Math.max(-5, this.player.y + this.player.vy * dt);
           this.playerModel.position.set(this.player.x, this.player.y, this.player.z);
           this.playerModel.rotation.x += dt * 9;
         }

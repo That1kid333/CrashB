@@ -76,6 +76,11 @@ export function buildLevel(def, art) {
         const baseKind = T.ground === 'metal' || T.ground === 'plate' || T.ground === 'lab' ? 'metal' : (rng() < 0.5 ? 'rock' : T.trim);
         const base = art.makePlatform(x, topY, 2.0, 2.2, z, baseKind, { trim: false, thick: 1.4 });
         d.group.add(base);
+        d.surfaces.push({
+          minX: x - 1.0, maxX: x + 1.0, minZ: z - 1.1, maxZ: z + 1.1,
+          top: topY, width: 2.0, depth: 2.2, zStart: z - 1.1, zEnd: z + 1.1, cx: x,
+          kind: baseKind, mesh: base, decorIsland: true,
+        });
         const decor = art.makeDecor(kind);
         decor.position.set(x + (rng() - 0.5) * 0.5, topY, z + (rng() - 0.5) * 0.5);
         decor.rotation.y = rng() * Math.PI * 2;
@@ -217,7 +222,12 @@ export function buildLevel(def, art) {
     if (rng() < 0.2) return;
     const type = pick(rng, def.enemies);
     const x = s.cx + (rng() * 2 - 1) * Math.max(0, s.width / 2 - 1.15);
-    const z = s.zStart + s.depth * frac;
+    let z = s.zStart + s.depth * frac;
+    for (let tries = 0; tries < 4; tries++) {
+      const hit = d.crates.some((c) => Math.abs(c.z - z) < 1.15 && Math.abs(c.x - x) < 0.95 && Math.abs(c.bottom - s.top) < 0.5);
+      if (!hit) break;
+      z = clamp(z + (tries % 2 ? -1 : 1) * 1.25, s.zStart + 1.2, s.zEnd - 1.2);
+    }
     const y = type === 'drone' ? s.top + 1.65 : s.top;
     addEnemyAt(type, x, y, z, s);
     if (rng() < 0.18 && s.width > 5) {
@@ -229,7 +239,7 @@ export function buildLevel(def, art) {
 
   const addArch = (s, z, style) => {
     const x = s.width / 2 + 0.35;
-    const h = 3.1;
+    const h = 4.4;
     const mat = art.groundMat(style === 'metal' ? 'metal' : (T.accent === 'moss' ? 'moss' : 'stone'), 1, 1);
     for (const side of [-1, 1]) {
       const pil = art.box(0.62, h, 0.62, mat, s.cx + side * x, s.top + h / 2, z);
@@ -259,10 +269,10 @@ export function buildLevel(def, art) {
     d.waterTex = water.texture;
     d.waterMesh = water.mesh;
 
-    // start pad
-    const start = addFloor(0, 0, 7.2, 12, 0, T.ground);
+    // start pad (extends behind the spawn so stepping back doesn't drop you in the water)
+    const start = addFloor(0, 0, 7.4, 16, -4, T.ground);
     decorateSides(start, 2);
-    addFruitLine(start, 0, 0.42, 4);
+    addFruitLine(start, 0, 0.56, 4);
     let z = 12;
     let y = 0;
 
@@ -570,7 +580,7 @@ export function findGroundAt(d, x, z, prevY, newY) {
 export function findCrateLanding(d, x, z, prevY, newY) {
   let best = null;
   for (const c of d.crates) {
-    if (!c.alive || c.triggered) continue;
+    if (!c.alive) continue;
     if (x + 0.24 < c.x - c.half || x - 0.24 > c.x + c.half || z + 0.24 < c.z - c.half || z - 0.24 > c.z + c.half) continue;
     if (prevY >= c.top - 0.08 && newY <= c.top + 0.02 && (!best || c.top > best.top)) best = c;
   }
@@ -582,7 +592,7 @@ export function resolveCrateBlocking(d, player) {
   const r = 0.34;
   for (const c of d.crates) {
     if (!c.alive) continue;
-    if (player.y > c.top - 0.4) continue; // they are on/above it (landing handled elsewhere)
+    if (player.y > c.top - 0.12) continue; // they are on/above it (landing handled elsewhere)
     if (player.y + 1.45 < c.bottom) continue;
     const minX = c.x - c.half, maxX = c.x + c.half, minZ = c.z - c.half, maxZ = c.z + c.half;
     const nx = Math.max(minX, Math.min(player.x, maxX));

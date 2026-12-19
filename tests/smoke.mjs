@@ -116,6 +116,28 @@ try {
   check('touch controls visible', await page.isVisible('#touchControls'));
   check('HUD visible', await page.isVisible('#hud'));
 
+  // keyboard directions (all four must not be inverted)
+  async function keyMove(key) {
+    await page.evaluate(() => {
+      const g = window.__crash.game, p = g.player;
+      p.x = 0; p.z = 5; p.y = 0; p.vx = 0; p.vy = 0; p.vz = 0; p.grounded = true; p.dead = false;
+    });
+    await page.waitForTimeout(50);
+    const a = await page.evaluate(() => ({ x: window.__crash.game.player.x, z: window.__crash.game.player.z }));
+    await page.keyboard.down(key); await page.waitForTimeout(260); await page.keyboard.up(key);
+    await page.waitForTimeout(40);
+    const b = await page.evaluate(() => ({ x: window.__crash.game.player.x, z: window.__crash.game.player.z }));
+    return { dx: b.x - a.x, dz: b.z - a.z };
+  }
+  let km = await keyMove('ArrowUp');    check('ArrowUp/W moves forward', km.dz > 0.4, JSON.stringify(km));
+  km = await keyMove('ArrowDown');      check('ArrowDown/S moves back', km.dz < -0.4, JSON.stringify(km));
+  km = await keyMove('ArrowRight');     check('ArrowRight/D moves right', km.dx > 0.4, JSON.stringify(km));
+  km = await keyMove('ArrowLeft');      check('ArrowLeft/A moves left', km.dx < -0.4, JSON.stringify(km));
+  await page.evaluate(() => {
+    const g = window.__crash.game, p = g.player;
+    p.x = 0; p.z = 3; p.y = 0.02; p.vx = 0; p.vy = 0; p.vz = 0; p.grounded = true;
+  });
+
   // joystick
   const joyBox = await page.locator('#joystick').boundingBox();
   const jx = joyBox.x + joyBox.width / 2, jy = joyBox.y + joyBox.height / 2;
@@ -158,6 +180,18 @@ try {
   // boss stage (Papu Papu)
   await page.evaluate(() => window.__crash.game.loadLevel(9, { lives: 4 }));
   await page.waitForTimeout(250);
+  const hazardCheck = await page.evaluate(() => {
+    const g = window.__crash.game, p = g.player;
+    const before = g.d.group.children.length;
+    g.spawnShock(0, 9.5, {}); g.spawnBeaker(0, 11, 0, 5, 0.5); g.spawnOrb(0, 1.25, 6, 0, -2, {});
+    p.masks = 2;
+    g.loseLife();
+    const masksOnDeath = p.masks;
+    g.respawn();
+    return { masksOnDeath, masks: p.masks, hazards: g.hazards.length, before, after: g.d.group.children.length };
+  });
+  check('death resets Aku Aku masks', hazardCheck.masksOnDeath === 0 && hazardCheck.masks === 0, JSON.stringify(hazardCheck));
+  check('respawn removes old hazard meshes', hazardCheck.hazards === 0 && hazardCheck.after <= hazardCheck.before + 1, JSON.stringify(hazardCheck));
   const bossHp = [];
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => {
@@ -194,6 +228,8 @@ try {
   await host.waitForFunction(() => document.getElementById('roomCode').textContent.length === 5, null, { timeout: 20000 });
   const code = await host.textContent('#roomCode');
   check('host creates 5-letter room code', /^[A-Z0-9]{5}$/.test(code), code);
+  await host.waitForFunction(() => document.getElementById('hostStatus').textContent.includes('Room ready'), null, { timeout: 15000 });
+  check('lobby reports room ready before friend joins', (await host.textContent('#hostStatus')).includes('Room ready'));
   await guest.click('#btnCoop');
   await guest.click('#tabJoin');
   await guest.fill('#coopCodeInput', code);
@@ -218,20 +254,39 @@ try {
   const guestPos = await guest.evaluate(() => ({ x: window.__crash.game.player.x, z: window.__crash.game.player.z }));
   check('host sees guest position', remote.ghost && Math.abs(remote.ghost.z - guestPos.z) < 3.0 && remote.target.ready, JSON.stringify({ remote: remote.ghost, guestPos }));
 
-  // crate sync: guest breaks first non-TNT crate, both see it gone
+  // crate sync: guest breaks the first crate, both see it gone and get the reward
+  await guest.evaluate(() => { window.__crash.game.d.enemies.forEach((e) => { e.alive = false; e.mesh.visible = false; }); });
+  await host.evaluate(() => { window.__crash.game.d.enemies.forEach((e) => { e.alive = false; e.mesh.visible = false; }); });
   const crateIdx = await guest.evaluate(() => {
     const g = window.__crash.game;
     const idx = g.d.crates.findIndex((c) => c.alive && c.type !== 'tnt');
     const c = g.d.crates[idx], p = g.player;
-    g.hazards = [];
-    p.x = c.x; p.y = c.bottom; p.z = c.z - 0.5; p.vx = 0; p.vz = 0; p.vy = 0; p.grounded = true; p.invuln = 5; p.dead = false;
-    return idx;
+    g.clearHazards();
+    p.x = c.x; p.y = c.bottom; p.z = c.z - 0.5; p.vx = 0; p.vz = 0; p.vy = 0; p.grounded = true; p.invuln = 5; p.dead = false; p.masks = 0; p.fruit = 0;
+    g.setStick(0, 0);
+    return { idx, type: c.type };
   });
+  await host.evaluate(() => { const p = window.__crash.game.player; p.fruit = 0; p.masks = 0; p.invuln = 5; });
   await guest.waitForTimeout(200);
   await guest.keyboard.press('KeyE');
-  await host.waitForFunction((i) => !window.__crash.game.d.crates[i].alive, crateIdx, { timeout: 6000 });
-  const crateState = await Promise.all([host, guest].map((pg) => pg.evaluate((i) => ({ alive: window.__crash.game.d.crates[i].alive, broken: window.__crash.game.player.cratesBroken }), crateIdx)));
+  await host.waitForFunction((i) => !window.__crash.game.d.crates[i].alive, crateIdx.idx, { timeout: 6000 });
+  await guest.waitForTimeout(150);
+  const crateState = await Promise.all([host, guest].map((pg) => pg.evaluate((i) => ({ alive: window.__crash.game.d.crates[i].alive, broken: window.__crash.game.player.cratesBroken, fruit: window.__crash.game.player.fruit }), crateIdx.idx)));
+  const wantFruit = crateIdx.type === 'fruit' ? 3 : crateIdx.type === 'basic' ? 1 : 0;
   check('crate break syncs to both phones', crateState.every((s) => !s.alive && s.broken >= 1), JSON.stringify(crateState));
+  check('crate reward syncs to both phones', crateState.every((s) => s.fruit >= wantFruit), JSON.stringify({ type: crateIdx.type, crateState }));
+
+  // fruit pickup sync
+  const fruitIdx = await host.evaluate(() => {
+    const g = window.__crash.game, f = g.d.fruits.find((q) => !q.taken), p = g.player;
+    p.x = f.x; p.y = f.y - 0.95; p.z = f.z; p.vx = 0; p.vz = 0; p.vy = 0; p.grounded = false; p.invuln = 8; p.dead = false;
+    g.setStick(0, 0);
+    return f.index;
+  });
+  await guest.waitForFunction((i) => window.__crash.game.d.fruits[i].taken, fruitIdx, { timeout: 5000 });
+  await guest.waitForTimeout(120);
+  const coopFruit = await Promise.all([host, guest].map((pg) => pg.evaluate(() => window.__crash.game.player.fruit)));
+  check('fruit pickup syncs to both phones', coopFruit[0] > crateState[0].fruit && coopFruit[1] > crateState[1].fruit, JSON.stringify({ crateState, coopFruit }));
 
   // host reaches portal; both complete
   await host.evaluate(() => {

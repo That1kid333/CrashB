@@ -10,6 +10,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "pretest": "npm run build",
     "test": "node tests/smoke.mjs",
+    "test:regression": "npm run build && node tests/regression.mjs",
+    "playtest": "npm run build && node tests/playtest.mjs",
     "icons": "node tests/make-icons.mjs",
     "previews": "node tests/capture-previews.mjs"
   },

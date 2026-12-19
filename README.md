@@ -4,7 +4,7 @@ A fan-made, mobile-first 3D platformer that rebuilds the feel of the original PS
 
 - 🎮 **28 stages across 3 islands** — every stage from the original campaign, including all four bosses
 - 📱 **Built for touch** — virtual joystick, JUMP and SPIN buttons, plus full keyboard support
-- 🧱 **Crash rules** — crates, TNT fuses, bounce crates, Aku Aku masks, checkpoints, Wumpa fruit, gems, lives and bosses
+- 🧱 **Crash rules** — crates, TNT fuses, bounce crates, Aku Aku masks (with the floating mask shield), checkpoints, Wumpa fruit, gems, lives and bosses
 - 👥 **Two-phone co-op** — host creates a room, friend joins with a 5-letter code, both play the same stage, share crate/fruit/enemy/boss progress, and see each other's Crash in real time
 - 🎨 **Original code-generated art** — low-poly PS1-flavoured models, pixel textures, water, torches, fog and weather, with no external assets
 - 🎵 **Live synthesized audio** — every music loop and sound effect is generated with WebAudio
@@ -143,10 +143,16 @@ tests/smoke.mjs         End-to-end smoke test (single-player, bosses, touch, co-
 ### Tests
 
 ```bash
-npm test
+npm test                  # end-to-end smoke test (single-player + real two-page WebRTC co-op)
+npm run test:regression   # keyboard directions, crate/TNT/hazard/respawn, co-op rewards, victory hop
+npm run playtest          # fast bot playthrough of all 28 stages (2–4 seconds)
 ```
 
-The smoke test builds the game, starts a preview server, and drives real Chromium pages: it validates all 28 stage layouts, completes a normal stage and a boss, checks touch controls and pause/settings, and runs a full two-page co-op session (room create/join, state sync, crate sync, finish sync, next-stage sync). It needs Chromium (`/usr/bin/chromium` or set `CHROME_PATH`) and network access for the PeerJS room test.
+- `npm test` builds the game, starts a preview server, and drives real Chromium pages: it validates all 28 stage layouts, checks keyboard directions, touch controls, pause/settings, crate blocking, TNT landing, mask/hazard reset, a normal stage clear and a boss, then runs a full two-page co-op session (room create/join, state sync, crate/fruit reward sync, finish sync, next-stage sync, boss attacks and co-op boss hits).
+- `npm run test:regression` covers the bug-fix regressions: WASD/arrow directions, Aku Aku mask reset on death, hazard cleanup on respawn, TNT landing, side-island collision, raised-goal victory hop, lives carrying to the next stage, and co-op crate/fruit reward sync.
+- `npm run playtest` fast-forwards the simulation with a bot that runs, spins, jumps gaps/boulders and fights every boss, confirming all 28 stages can be completed with zero page errors.
+
+Tests need Chromium (`/usr/bin/chromium` or set `CHROME_PATH`). The co-op tests also need network access for the public PeerJS signalling broker.
 
 ## Design notes & honest limitations
 

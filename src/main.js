@@ -47,6 +47,7 @@ let loadingTimer = null;
 // ── Game + callbacks ──
 const game = new Game(canvas, audio, {
   onLevelStart(def, d) {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     hideScreens();
     hideOverlays();
     $('loadingVeil').classList.add('hidden');
@@ -217,12 +218,12 @@ function renderMap() {
   }
 }
 
-function startSingle(levelId) {
+function startSingle(levelId, lives = 4) {
   closeNet();
   coopSession = null;
   hideOverlays();
   audio.sfx('select');
-  game.loadLevel(levelId, { lives: 4 });
+  game.loadLevel(levelId, { lives: lives ?? 4 });
 }
 
 // ── Level complete / game over / pause ──
@@ -309,6 +310,7 @@ function resumeGame() {
   if (game.state !== 'paused') return;
   audio.sfx('back');
   $('pauseScreen').classList.add('hidden');
+  if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
   game.resume();
 }
 function restartLevel() {
@@ -395,6 +397,12 @@ function setCoopTab(tab) {
 
 function wireNetHandlers() {
   net.onMessage = onNetMessage;
+  net.onPeerOpen = () => {
+    if (!coopSession) return;
+    if (net.role === 'host') {
+      setHostStatus('Room ready — share the code with your friend.');
+    }
+  };
   net.onOpen = () => {
     audio.unlock();
     if (!coopSession) return;
@@ -430,7 +438,7 @@ function wireNetHandlers() {
       if (net.role === 'host') {
         const msg = type === 'unavailable-id'
           ? 'That code is busy — tap Create Room again.'
-          : type === 'network' || type === 'server-error'
+          : type === 'network' || type === 'server-error' || type === 'timeout'
             ? 'Matchmaking service unavailable. Check your internet and try again.'
             : 'Connection error. Try again.';
         setHostStatus(msg, 'err');
@@ -541,6 +549,7 @@ function closeNet() {
   net.onOpen = null;
   net.onClose = null;
   net.onError = null;
+  net.onPeerOpen = null;
   net.close();
 }
 
@@ -571,7 +580,7 @@ $('btnNextLevel').addEventListener('click', () => {
     startCoopLevel(next.id, { lives: res.lives }, 'host');
   } else {
     audio.sfx('select');
-    startSingle(next.id);
+    startSingle(next.id, res.lives);
   }
 });
 $('btnReplay').addEventListener('click', () => {
