@@ -1,44 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2d7dff"/>
-      <stop offset="0.55" stop-color="#1b4fc4"/>
-      <stop offset="1" stop-color="#102f86"/>
-    </linearGradient>
-    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffb23c"/>
-      <stop offset="1" stop-color="#f06a14"/>
-    </linearGradient>
-    <linearGradient id="fruit" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffd76b"/>
-      <stop offset="1" stop-color="#ff7a1a"/>
-    </linearGradient>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#075ab7"/><stop offset="1" stop-color="#0b1847"/></linearGradient>
   </defs>
-  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="198" fill="rgba(255,255,255,0.08)"/>
-  <!-- ears -->
-  <path d="M138 128 L206 190 L156 232 Z" fill="url(#fur)" stroke="#3a1a06" stroke-width="12" stroke-linejoin="round"/>
-  <path d="M374 128 L306 190 L356 232 Z" fill="url(#fur)" stroke="#3a1a06" stroke-width="12" stroke-linejoin="round"/>
-  <!-- head -->
-  <ellipse cx="256" cy="262" rx="132" ry="126" fill="url(#fur)" stroke="#3a1a06" stroke-width="14"/>
-  <!-- hair tuft -->
-  <path d="M232 142 L250 92 L268 140 L292 104 L296 154 Z" fill="#e86610" stroke="#3a1a06" stroke-width="10" stroke-linejoin="round"/>
-  <!-- muzzle -->
-  <ellipse cx="256" cy="300" rx="74" ry="52" fill="#ffe2b8" stroke="#3a1a06" stroke-width="10"/>
-  <ellipse cx="256" cy="276" rx="26" ry="19" fill="#1a1208"/>
-  <!-- eyes -->
-  <ellipse cx="212" cy="230" rx="30" ry="35" fill="#fff" stroke="#3a1a06" stroke-width="8"/>
-  <ellipse cx="300" cy="230" rx="30" ry="35" fill="#fff" stroke="#3a1a06" stroke-width="8"/>
-  <circle cx="216" cy="234" r="14" fill="#35c964"/>
-  <circle cx="296" cy="234" r="14" fill="#35c964"/>
-  <circle cx="216" cy="234" r="6" fill="#161018"/>
-  <circle cx="296" cy="234" r="6" fill="#161018"/>
-  <path d="M186 190 L238 204" stroke="#c25a0e" stroke-width="13" stroke-linecap="round"/>
-  <path d="M326 190 L274 204" stroke="#c25a0e" stroke-width="13" stroke-linecap="round"/>
-  <!-- smile -->
-  <path d="M222 318 Q256 344 290 318" fill="none" stroke="#3a1a06" stroke-width="10" stroke-linecap="round"/>
-  <!-- wumpa badge -->
-  <circle cx="394" cy="392" r="64" fill="#0d1b3f" stroke="#ffd24a" stroke-width="9"/>
-  <circle cx="394" cy="402" r="34" fill="url(#fruit)" stroke="#3a1a06" stroke-width="8"/>
-  <path d="M394 372 Q400 346 428 350 Q420 374 394 372 Z" fill="#3fbf4a" stroke="#1f5a26" stroke-width="6" stroke-linejoin="round"/>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <g transform="rotate(-8 64 64)">
+    <path d="M43 70 Q9 13 30 14 Q49 15 60 63 M72 64 Q90 6 103 19 Q117 33 88 72" fill="white"/>
+    <path d="M44 57 Q21 12 37 31L51 56M80 59Q105 9 99 34L88 58" fill="#ff77a5"/>
+    <ellipse cx="64" cy="79" rx="40" ry="33" fill="white"/>
+    <rect x="17" y="58" width="94" height="37" rx="17" fill="#072149" stroke="#ff891c" stroke-width="7"/>
+    <path d="M39 71 53 78M87 71 73 78" stroke="#34ffff" stroke-width="8" stroke-linecap="round"/>
+    <path d="M57 100H71L64 106Z" fill="#fc6992"/>
+  </g>
 </svg>

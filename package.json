@@ -1,8 +1,8 @@
 {
-  "name": "crash-bandicoot-mobile",
+  "name": "boltbound",
   "private": true,
   "version": "1.0.0",
-  "description": "A fan-made, mobile-first 3D platformer tribute to the original Crash Bandicoot (PS1).",
+  "description": "A sky-hopping 3D co-op platformer with jet boots and chain lightning.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

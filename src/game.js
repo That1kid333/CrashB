@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Art, THEMES } from './art.js';
+import { Art } from './art.js';
 import { getLevel, LEVELS } from './levels.js';
 import {
   buildLevel, updateMovers, findSupport, findGroundAt, findCrateLanding, resolveCrateBlocking,
@@ -30,7 +30,7 @@ export class Game {
     this.canvas = canvas;
     this.audio = audio;
     this.cb = callbacks;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0x5ec8ff, 1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 190);
@@ -43,19 +43,30 @@ export class Game {
     this.sun = new THREE.DirectionalLight(0xffffff, 2.2);
     this.sun.position.set(10, 22, 8);
     this.playerLight = new THREE.PointLight(0xffdf9e, 0, 14, 1.8);
-    this.scene.add(this.hemi, this.sun, this.playerLight);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.playerLight);
+    this.sun.castShadow = true;
+    Object.assign(this.sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:.5,far:55});
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.shadow.mapSize.set(1024,1024);
+    this.sun.shadow.normalBias = .032;
+    this.sun.shadow.bias = -.00032;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     // permanent character art & model
-    this.charArt = new Art('jungle');
-    this.playerModel = this.charArt.makeCrash();
+    this.charArt = new Art('beach');
+    this.arcGeo = new THREE.BoxGeometry(.09,.09,1);
+    this.beams = [];
+    this.skies = new Map();
+    this.pilots = [this.charArt.makePilot(), this.charArt.makePilot(true)];
+    this.playerModel = this.pilots[0];
     this.playerModel.visible = false;
     this.scene.add(this.playerModel);
     this.playerShadow = this.charArt.makeShadow(0.55);
     this.playerShadow.visible = false;
     this.scene.add(this.playerShadow);
-    this.akuModel = this.makeAkuAku();
-    this.akuModel.visible = false;
-    this.scene.add(this.akuModel);
+    this.botModel = this.charArt.makeBot();
+    this.botModel.visible = false;
+    this.scene.add(this.botModel);
     this.spinRing = new THREE.Mesh(
       new THREE.RingGeometry(0.72, 1.42, 20),
       new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false }),
@@ -114,68 +125,108 @@ export class Game {
       invuln: 0, coyote: 0, anim: 0, dead: false, deadTimer: 0,
       masks: 0, lives: 4, fruit: 0, nextLifeAt: 100, cratesBroken: 0, deaths: 0,
       respawn: { x: 0, y: 0.02, z: 3 },
+      shot:0, window:0, chain:0, bestChain:0, rush:0, flight:0, jet:true,
       jumpHeldPrev: false, airborne: false,
     };
   }
 
-  makeAkuAku() {
-    const g = new THREE.Group();
-    const wood = this.charArt.mat(0xc98a3c);
-    const darkWood = this.charArt.mat(0x6b3a16);
-    const green = this.charArt.mat(0x4fae4a);
-    const red = this.charArt.mat(0xd84a32);
-    const yellow = this.charArt.mat(0xffe37a);
-    const black = this.charArt.mat(0x1c120c);
-    const white = this.charArt.mat(0xfff4d6);
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), wood);
-    face.scale.set(0.9, 1.15, 0.4);
-    face.position.z = 0.05;
-    g.add(face);
-    const rim = new THREE.Mesh(new THREE.SphereGeometry(0.54, 10, 8), darkWood);
-    rim.scale.set(0.94, 1.19, 0.3);
-    rim.position.z = -0.06;
-    g.add(rim);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.16), green);
-    brow.position.set(0, 0.34, 0.28);
-    g.add(brow);
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), yellow);
-      eye.position.set(sx * 0.23, 0.12, 0.3);
-      g.add(eye);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), black);
-      pupil.position.set(sx * 0.23, 0.1, 0.42);
-      g.add(pupil);
-      const feather = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 5), sx < 0 ? green : red);
-      feather.position.set(sx * 0.34, 0.72, -0.05);
-      feather.rotation.z = -sx * 0.55;
-      g.add(feather);
+  drawArc(points) {
+    for (let i = 1; i < points.length; i++) {
+      const a = new THREE.Vector3(...points[i-1]);
+      const b = new THREE.Vector3(...points[i]);
+      const beam = new THREE.Mesh(this.arcGeo,this.charArt.glowMat(0x64ffff));
+      beam.scale.z = a.distanceTo(b);
+      beam.position.lerpVectors(a,b,.5);
+      beam.lookAt(b);
+      this.worldRoot.add(beam);
+      this.beams.push({beam,life:.17});
     }
-    const featherMid = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.7, 5), yellow);
-    featherMid.position.set(0, 0.8, -0.1);
-    g.add(featherMid);
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), darkWood);
-    nose.position.set(0, -0.04, 0.36);
-    g.add(nose);
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.17, 0.12), black);
-    mouth.position.set(0, -0.38, 0.28);
-    g.add(mouth);
-    for (let i = 0; i < 4; i++) {
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.08), white);
-      tooth.position.set(-0.17 + i * 0.113, -0.36, 0.35);
-      g.add(tooth);
-    }
-    g.scale.setScalar(0.72);
-    return g;
   }
 
-  // ── Input ──
+  fireArc() {
+    const p = this.player;
+    const d = this.d;
+    const targets = [...d.crates, ...d.enemies].filter(t => t.alive && !t.triggered && t.z >= p.z - .5);
+    const points = [[p.x + .82,p.y + 1.65,p.z]];
+    const linked = this.remoteState?.has && !this.remoteState.dead &&
+      Math.hypot(this.remoteState.x-p.x,this.remoteState.z-p.z) < 5;
+    const limit = linked || p.rush > 0 ? 6 : 3;
+    while (points.length <= limit) {
+      const [x,y,z] = points.at(-1);
+      let best = points.length === 1 ? 10 : 3.6;
+      let target;
+      for (const t of targets) {
+        if (!t.alive || t.triggered) continue;
+        const distance = Math.hypot(x-t.x,y-t.y,z-t.z);
+        if (distance < best) { best = distance; target = t; }
+      }
+      if (!target) break;
+      points.push([target.x, target.y + (target.bounds ? .45 : 0), target.z]);
+      if (target.bounds) this.killEnemy(target, 'arc');
+      else if (target.type === 'tnt') this.triggerTnt(target);
+      else this.breakCrate(target, 'arc');
+    }
+    if (points.length > 1) {
+      this.drawArc(points);
+      if (this.coop) this.sendNet({ t:'arc', points });
+      this.sfx('arc');
+      this.shake = Math.max(this.shake,.1);
+      p.shot = .52;
+    } else p.shot = .1;
+  }
+
+  chainHit() {
+    const p = this.player;
+    p.chain = (p.window > 0 ? p.chain : 0) + 1;
+    p.window = 3;
+    p.bestChain = Math.max(p.bestChain,p.chain);
+    if (p.chain % 5 === 0) {
+      p.rush = 5;
+      this.spawnParticles(p.x,p.y+1,p.z,0x24edff,18,5);
+      this.sfx('bounce');
+    }
+  }
+
+  updateGear(dt) {
+    const p = this.player;
+    for (let i=this.beams.length-1; i>=0; i--) {
+      const shot = this.beams[i];
+      shot.life -= dt;
+      shot.beam.scale.x = shot.beam.scale.y = Math.max(.01,shot.life*11);
+      if (shot.life <= 0) {
+        this.worldRoot.remove(shot.beam);
+        this.beams.splice(i,1);
+      }
+    }
+    p.window -= dt;
+    p.rush -= dt;
+    p.shot -= dt;
+    if (p.dead || this.finishPending) return;
+    if (this.input.fire && p.shot <= 0) this.fireArc();
+    if (p.grounded && p.vz >= 0) {
+      for (const pad of this.d.pads) {
+        if (Math.abs(p.z-pad.z) > 1 || Math.abs(p.y-pad.y) > .2 || Math.abs(p.x)>2.64) continue;
+        p.vy = 14;
+        p.grounded = false;
+        p.ground = null;
+        p.flight = 1.03;
+        p.coyote = 0;
+        this.sfx('bounce');
+        this.spawnParticles(p.x,p.y,p.z,0x42ffbf,14,5);
+        break;
+      }
+    }
+  }
+
   _bindKeys() {
-    const movement = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyK', 'ShiftLeft', 'ShiftRight']);
+    const movement = new Set(['KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyK', 'ShiftLeft', 'ShiftRight']);
     window.addEventListener('keydown', (e) => {
       if (!movement.has(e.code)) return;
       if (this.state === 'playing') e.preventDefault();
       if (e.repeat) return;
+      if (this.state !== 'playing') return;
       this.input.keys.add(e.code);
+      if (e.code === 'KeyF') this.pressFire();
       if (e.code === 'Space') { this.pressJump(); }
       if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { this.pressSpin(); }
       this.updateKeyboardAxes();
@@ -183,6 +234,7 @@ export class Game {
     window.addEventListener('keyup', (e) => {
       if (!movement.has(e.code)) return;
       this.input.keys.delete(e.code);
+      if (e.code === 'KeyF') this.input.fire = false;
       if (e.code === 'Space') this.input.jumpHeld = false;
       this.updateKeyboardAxes();
     });
@@ -191,7 +243,7 @@ export class Game {
       this.input.touchX = this.input.touchZ = 0;
       this.input.keysX = this.input.keysZ = 0;
       this.input.jumpHeld = false;
-      this.input.spinHeld = false;
+      this.input.fire = this.input.spinHeld = false;
     });
   }
   updateKeyboardAxes() {
@@ -206,6 +258,11 @@ export class Game {
   setStick(x, z) {
     this.input.touchX = x;
     this.input.touchZ = z;
+  }
+  pressFire() {
+    if (this.state !== 'playing') return;
+    this.input.fire = true;
+    if (!this.player.dead && !this.finishPending && this.player.shot <= 0) this.fireArc();
   }
   pressJump() {
     if (this.state !== 'playing') return;
@@ -225,12 +282,13 @@ export class Game {
     this.input.keysX = this.input.keysZ = 0;
     this.input.keys.clear();
     this.input.jumpBuf = this.input.spinBuf = 0;
-    this.input.jumpHeld = this.input.spinHeld = false;
+    this.input.fire = this.input.jumpHeld = this.input.spinHeld = false;
   }
 
   // ── Quality / size ──
   setQuality(q) {
     this.quality = q;
+    this.renderer.shadowMap.enabled = q !== 'low';
     this.resize();
   }
   resize() {
@@ -254,30 +312,32 @@ export class Game {
   cleanupLevel() {
     this.clearHazards();
     this.worldRoot.clear();
+    this.beams.length = 0;
+    this.fruitBodyMesh?.dispose();
+    this.fruitLeafMesh?.dispose();
     if (this.remoteModel) {
       this.scene.remove(this.remoteModel);
       if (this.remoteModel.userData.label) {
         this.remoteModel.userData.label.material?.map?.dispose?.();
         this.remoteModel.userData.label.material?.dispose?.();
       }
+      this.remoteModel.userData.label?.removeFromParent();
       this.remoteModel = null;
     }
     if (this.remoteShadow) { this.scene.remove(this.remoteShadow); this.remoteShadow = null; }
     this.remoteState = null;
     this.remotePlayer = null;
     if (this.levelArt) { this.levelArt.dispose(); this.levelArt = null; }
-    if (this.d && this.d.waterTex) this.d.waterTex.dispose?.();
     this.d = null;
     this.levelArt = null;
     this.hazards = [];
     this.flames = [];
     this.particles.forEach((p) => { p.active = false; p.mesh.visible = false; });
-    this.d?.fruitMeshes; // noop
     this.fruitBodyMesh = null;
     this.fruitLeafMesh = null;
     this.playerModel.visible = false;
     this.playerShadow.visible = false;
-    if (this.akuModel) this.akuModel.visible = false;
+    if (this.botModel) this.botModel.visible = false;
     if (this.spinRing) this.spinRing.visible = false;
     this.playerLight.intensity = 0;
   }
@@ -288,85 +348,8 @@ export class Game {
     this.cleanupLevel();
     this.state = 'title';
     this.clearInput();
-    const art = new Art('beach');
-    this.levelArt = art;
-    const g = new THREE.Group();
-    this.worldRoot.add(g);
-    const T = art.theme;
-    this.scene.background = new THREE.Color(T.sky);
-    this.scene.fog = new THREE.Fog(T.fog, 14, 46);
-    this.hemi.color.set(0xd8f6ff); this.hemi.groundColor.set(0xb09060); this.hemi.intensity = 1.35;
-    this.sun.color.set(0xfff2d0); this.sun.intensity = 2.5; this.sun.position.set(8, 16, 12);
-    this.playerLight.intensity = 0;
-
-    const water = art.makeWaterPlane(26, 80);
-    water.mesh.position.z = 4;
-    g.add(water.mesh);
-    this.attrWaterTex = water.texture;
-
-    // main island platform
-    const ground = art.makePlatform(0, 0, 9.2, 10.5, 5.2, 'sand');
-    g.add(ground);
-    const grassTop = art.makePlatform(0.8, 0.02, 4.2, 3.2, 6.4, 'grass', { trim: false, thick: 0.5 });
-    g.add(grassTop);
-    // crates
-    const c1 = art.makeCrate('basic'); c1.position.set(1.9, 0.45, 7.2); c1.rotation.y = -0.25; g.add(c1);
-    const c2 = art.makeCrate('fruit'); c2.position.set(1.9, 1.33, 7.2); c2.rotation.y = 0.15; g.add(c2);
-    const c3 = art.makeCrate('aku'); c3.position.set(2.9, 0.45, 7.8); c3.rotation.y = -0.35; g.add(c3);
-    const c4 = art.makeCrate('tnt'); c4.position.set(1.0, 0.45, 8.0); c4.rotation.y = 0.2; g.add(c4);
-    // palm + tiki
-    const palm = art.makeDecor('palm');
-    palm.position.set(-3.5, 0, 6.2); palm.rotation.y = 0.8; palm.scale.setScalar(1.15); g.add(palm);
-    const palm2 = art.makeDecor('palm');
-    palm2.position.set(-4.6, 0, 2.0); palm2.rotation.y = 2.1; palm2.scale.setScalar(0.9); g.add(palm2);
-    const tiki = art.makeDecor('tiki');
-    tiki.position.set(3.75, 0, 3.4); tiki.rotation.y = -0.5; tiki.scale.setScalar(1.1); g.add(tiki);
-    const bush = art.makeDecor('bush'); bush.position.set(-2.2, 0, 8.6); g.add(bush);
-    const rock = art.makeDecor('rock'); rock.position.set(-4.0, 0, 8.2); rock.scale.setScalar(0.8); g.add(rock);
-
-    // Crash (attract copy)
-    const crash = art.makeCrash();
-    crash.position.set(-1.55, 0.02, 5.5);
-    crash.rotation.y = 0.38;
-    g.add(crash);
-    this.attractCrash = crash;
-    // floating wumpa fruits
-    this.attractFruits = [];
-    const { body } = art.makeFruitGeometries();
-    const fruitMat = new THREE.MeshLambertMaterial({ color: 0xff9a2e, emissive: 0x4a2200 });
-    art.mats.push(fruitMat);
-    for (let i = 0; i < 4; i++) {
-      const f = new THREE.Mesh(body, fruitMat);
-      f.position.set(-3.3 + i * 0.5, 1.9 + Math.sin(i * 0.9) * 0.35, 4.2 + i * 0.2);
-      f.scale.setScalar(0.95);
-      g.add(f);
-      this.attractFruits.push(f);
-    }
-    // clouds
-    this.attractClouds = [];
-    for (let i = 0; i < 5; i++) {
-      const c = art.makeCloud();
-      c.position.set(-22 + i * 11, 10 + (i % 3) * 3.5, -28 + i * 4);
-      c.scale.setScalar(1.4 + (i % 2) * 0.7);
-      g.add(c);
-      this.attractClouds.push({ mesh: c, x: c.position.x, speed: 0.25 + i * 0.07 });
-    }
-    // small side islands
-    for (const [x, z, kind, sc] of [[-7.5, 8, 'rock', 1.4], [7.8, 9, 'palm', 0.9], [6.8, 4, 'tiki', 0.8], [-8.5, 1.5, 'pillar', 1.1]]) {
-      const base = art.makePlatform(x, -0.25, 2.4, 2.6, z, 'rock', { trim: false });
-      g.add(base);
-      const dec = art.makeDecor(kind); dec.position.set(x, -0.25, z); dec.scale.setScalar(sc); g.add(dec);
-    }
-    this.camera.fov = 46;
-    this.camera.updateProjectionMatrix();
-    this.camPos.set(3.0, 2.6, 12.8);
-    this.camLook.set(-0.4, 1.35, 4.8);
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camLook);
-    this.audio.setTheme('beach');
   }
 
-  // ── Level loading ──
   loadLevel(levelId, opts = {}) {
     this.cleanupLevel();
     const def = getLevel(levelId);
@@ -380,12 +363,28 @@ export class Game {
     const d = buildLevel(def, art);
     this.d = d;
     this.worldRoot.add(d.group);
+    art.batchScenery(d);
+    for (const item of [...d.crates,...d.enemies,...d.movers,...(d.boss ? [d.boss] : [])]) {
+      item.mesh?.traverse(obj => {
+        if (!obj.isMesh || obj.material.transparent) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      });
+    }
     const T = art.theme;
-    this.scene.background = new THREE.Color(T.sky);
-    this.scene.fog = new THREE.Fog(T.fog, T.fogNear, T.fogFar);
-    this.hemi.color.set(T.hemiSky); this.hemi.groundColor.set(T.hemiGround); this.hemi.intensity = T.hemiInt;
-    this.sun.color.set(T.sunColor); this.sun.intensity = T.sun;
-    this.sun.position.set(10, 22, 8);
+    if (!this.skies.has(def.island)) {
+      const sky = new THREE.TextureLoader().load('/sky' + def.island + '.webp');
+      sky.colorSpace = THREE.SRGBColorSpace;
+      this.skies.set(def.island, sky);
+    }
+    this.scene.background = this.skies.get(def.island);
+    this.scene.fog = new THREE.Fog(T.fog, 19, 57);
+    this.hemi.color.set(0xfffaff);
+    this.hemi.groundColor.set(0x8a9ad8);
+    this.hemi.intensity = 2;
+    this.sun.color.set(0xffefd6);
+    this.sun.intensity = 1.96;
+    this.sun.position.set(-10, 16, -9);
     this.playerLight.color.set(0xffe0a8);
     this.playerLight.intensity = d.dark ? 26 : 0;
     this.playerLight.distance = 15;
@@ -393,8 +392,8 @@ export class Game {
     // fruit instancing
     const count = d.fruits.length;
     const geos = art.makeFruitGeometries();
-    const fruitMat = new THREE.MeshLambertMaterial({ color: 0xff9a2e, emissive: 0x552600 });
-    const leafMat = new THREE.MeshLambertMaterial({ color: 0x3fbf4a, emissive: 0x0d3810 });
+    const fruitMat = new THREE.MeshLambertMaterial({ color: 0xff9c00, emissive: 0x994000, flatShading: true });
+    const leafMat = new THREE.MeshLambertMaterial({ color: 0xffed55, emissive: 0xffb100 });
     art.mats.push(fruitMat, leafMat);
     this.fruitBodyMesh = new THREE.InstancedMesh(geos.body, fruitMat, Math.max(1, count));
     this.fruitLeafMesh = new THREE.InstancedMesh(geos.leaf, leafMat, Math.max(1, count));
@@ -424,6 +423,9 @@ export class Game {
     p.x = spawnX; p.y = d.spawn.y; p.z = d.spawn.z;
     p.respawn = { x: spawnX, y: d.spawn.y, z: d.spawn.z };
     this.player = p;
+    this.scene.remove(this.playerModel);
+    this.playerModel = this.pilots[this.coop?.role === 'guest' ? 1 : 0];
+    this.scene.add(this.playerModel);
     this.playerModel.visible = true;
     this.playerModel.position.set(p.x, p.y, p.z);
     this.playerModel.rotation.set(0, 0, 0);
@@ -453,7 +455,7 @@ export class Game {
     this.camera.fov = this.camera.aspect < 0.9 ? 74 : this.camera.aspect < 1.25 ? 68 : 62;
     this.camera.updateProjectionMatrix();
 
-    this.audio.setTheme(def.theme);
+    this.audio.setTheme(def.isBoss ? 'boss_' + def.boss : def.theme);
     this.cb.onLevelStart?.(def, d);
     this.cb.onBoss?.(boss ? { name: boss.def.name, title: boss.def.title, hp: boss.hp, maxHp: boss.maxHp } : null);
     this.cb.onHud?.(this.hudState());
@@ -466,6 +468,7 @@ export class Game {
     return {
       fruit: p.fruit, lives: p.lives, masks: p.masks,
       crates: p.cratesBroken, totalCrates: d.totalCrates,
+      chain: p.window > 0 ? p.chain : 0, rush: p.rush,
       time: this.elapsed, progress: clamp(p.z / d.length, 0, 1),
     };
   }
@@ -477,7 +480,7 @@ export class Game {
   }
 
   setupRemoteAvatar() {
-    const model = this.charArt.makeCrash();
+    const model = this.pilots[this.coop.role === 'guest' ? 0 : 1];
     model.visible = false;
     // floating P1 / P2 tag
     const tagCanvas = document.createElement('canvas');
@@ -501,13 +504,14 @@ export class Game {
     const tagMat = new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthTest: false, depthWrite: false });
     const label = new THREE.Sprite(tagMat);
     label.scale.set(1.15, 0.5, 1);
-    label.position.set(0, 2.1, 0);
+    label.position.set(0, 3.05, 0);
     label.renderOrder = 5;
     model.add(label);
     model.userData.label = label;
     this.remoteModel = model;
+    model.rotation.set(0,0,0);
     this.scene.add(model);
-    const shadow = this.charArt.makeShadow(0.55);
+    const shadow = this.levelArt.makeShadow(0.55);
     shadow.visible = false;
     this.remoteShadow = shadow;
     this.scene.add(shadow);
@@ -631,6 +635,12 @@ export class Game {
     const d = this.d;
     if (!d) return;
     switch (msg.t) {
+      case 'arc':
+        if (Array.isArray(msg.points) && msg.points.length <= 7 &&
+            msg.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(Number.isFinite))) {
+          this.drawArc(msg.points);
+        }
+        break;
       case 'p': {
         if (!this.remoteState) break;
         const t = this.remoteState.target;
@@ -666,6 +676,7 @@ export class Game {
           c.mesh.visible = false;
           const p = this.player;
           p.cratesBroken++;
+          this.chainHit();
           this.sfx('tnt');
           this.shake = Math.max(this.shake, 0.45);
           this.spawnParticles(c.x, c.y, c.z, 0xffb13b, 16, 8, 1.4, 10);
@@ -684,6 +695,7 @@ export class Game {
         const e = d.enemies[msg.id];
         if (e && e.alive) {
           const colors = { crab: 0xe0452a, lizard: 0x4abf46, plant: 0xe0422a, snake: 0x7ac943, hog: 0x9c5b33, drone: 0x8a97a8 };
+          this.chainHit();
           e.alive = false;
           e.mesh.visible = false;
           this.spawnParticles(e.x, e.y + 0.5, e.z, colors[e.type] || 0xffffff, 9, 5, 0.95, 14);
@@ -888,6 +900,8 @@ export class Game {
     p.grounded = true; p.ground = null;
     p.invuln = 1.8; p.spinActive = false; p.spinCooldown = 0; p.coyote = 0;
     p.anim = 0; p.airborne = false;
+    p.flight = p.rush = p.chain = p.window = 0;
+    p.jet = true;
     this.input.jumpBuf = 0;
     this.input.spinBuf = 0;
     this.clearHazards();
@@ -910,6 +924,7 @@ export class Game {
     c.alive = false;
     c.mesh.visible = false;
     p.cratesBroken++;
+    this.chainHit();
     if (this.coop && !this.applyingRemote) this.sendNet({ t: 'crate', id: idx });
     this.sfx('crate');
     this.spawnParticles(c.x, c.y, c.z, 0xc98a4a, 8, 4.5, 1.0, 16);
@@ -924,11 +939,11 @@ export class Game {
       const idx = this.d.crates.indexOf(c);
       const r = (((idx + 1) * 2654435761 + (this.def ? this.def.seed : 1) * 40503) >>> 0) / 4294967296;
       if (r < 0.45) { this.addFruit(4); this.sfx('fruit'); }
-      else if (r < 0.7) { this.giveMask(); this.toast('AKU AKU!'); }
-      else if (r < 0.92) { this.addFruit(8); this.sfx('fruit'); this.toast('WUMPA JACKPOT!'); }
+      else if (r < 0.7) { this.giveMask(); this.toast('SHIELD UP!'); }
+      else if (r < 0.92) { this.addFruit(8); this.sfx('fruit'); this.toast('BOLT JACKPOT!'); }
       else { p.lives++; this.sfx('life'); this.toast('EXTRA LIFE!'); }
     } else if (c.type === 'aku') {
-      this.giveMask(); this.toast('AKU AKU!');
+      this.giveMask(); this.toast('SHIELD UP!');
       this.spawnParticles(c.x, c.y, c.z, 0x7bd14a, 10, 4);
     } else if (c.type === 'checkpoint') {
       p.respawn = { x: c.x, y: c.bottom, z: c.z };
@@ -954,6 +969,7 @@ export class Game {
     c.mesh.visible = false;
     const p = this.player;
     p.cratesBroken++;
+    this.chainHit();
     if (this.coop && !this.applyingRemote) this.sendNet({ t: 'tntboom', id: idx });
     this.sfx('tnt');
     this.shake = Math.max(this.shake, 0.55);
@@ -1005,6 +1021,7 @@ export class Game {
   killEnemy(e, cause = 'spin') {
     if (!e.alive) return;
     const eIdx = this.d.enemies.indexOf(e);
+    this.chainHit();
     e.alive = false;
     e.mesh.visible = false;
     if (this.coop && !this.applyingRemote) this.sendNet({ t: 'enemy', id: eIdx });
@@ -1439,7 +1456,7 @@ export class Game {
       // Guest only animates the host-driven boss; it never runs the state machine.
       const bobG = Math.sin(b.phase * 2.2) * 0.05;
       mesh.position.set(b.x, b.y + bobG, b.z);
-      mesh.rotation.y = Math.atan2(p.x - b.x, p.z - b.z) * 0.35;
+      mesh.rotation.y = Math.atan2(b.x - p.x, b.z - p.z);
       if (b.state === 'telegraph') {
         const pulse = 1 + Math.sin(b.phase * 28) * 0.045;
         mesh.scale.set(pulse, 1 + Math.sin(b.phase * 28) * 0.06, pulse);
@@ -1517,7 +1534,7 @@ export class Game {
     const bob = Math.sin(b.phase * 2.2) * 0.05;
     let x = b.x;
     mesh.position.set(x, b.y + bob, b.z);
-    mesh.rotation.y = Math.atan2(p.x - b.x, p.z - b.z) * 0.35;
+    mesh.rotation.y = Math.atan2(b.x - p.x, b.z - p.z);
 
     if (b.state === 'telegraph') {
       const pulse = 1 + Math.sin(b.phase * 28) * 0.045;
@@ -1598,7 +1615,7 @@ export class Game {
       crates: p.cratesBroken,
       totalCrates: d.totalCrates,
       deaths: p.deaths,
-      strikes: 0,
+      bestChain: p.bestChain,
       gem: isBoss ? false : allCrates,
       hasGem: isBoss ? false : allCrates,
       lives: p.lives,
@@ -1659,7 +1676,8 @@ export class Game {
     }
 
     // input axes
-    let ix = input.touchX + input.keysX;
+    // The chase camera looks toward +Z, so its screen right points toward -X.
+    let ix = -(input.touchX + input.keysX);
     let iz = input.touchZ + input.keysZ;
     const mag = Math.hypot(ix, iz);
     if (mag > 1) { ix /= mag; iz /= mag; }
@@ -1689,6 +1707,8 @@ export class Game {
       if (p.spinTime <= 0) p.spinActive = false;
     }
 
+    if (p.grounded) p.jet = true;
+    p.flight = Math.max(0,p.flight-dt);
     // horizontal movement
     const targetVx = ix * MOVE_SPEED * (p.spinActive ? 0.94 : 1);
     const targetVz = iz * MOVE_SPEED * (p.spinActive ? 0.94 : 1);
@@ -1711,6 +1731,18 @@ export class Game {
       p.airborne = true;
       this.sfx('jump');
       this.spawnParticles(p.x, p.y + 0.1, p.z, 0xf4e2b0, 5, 2.2, 0.7, 8);
+    }
+
+    if (p.flight > 0) {
+      p.vx = -p.x*3;
+      p.vz = 9.4;
+      input.jumpBuf = 0;
+    } else if (input.jumpBuf > 0 && p.jet && !p.grounded) {
+      p.jet = false;
+      p.vy = 8.8;
+      input.jumpBuf = 0;
+      this.sfx('bounce');
+      this.spawnParticles(p.x,p.y,p.z,0x4bffff,13,3);
     }
 
     // integrate horizontal
@@ -1785,7 +1817,7 @@ export class Game {
       for (const f of d.fruits) {
         if (f.taken) continue;
         const dx = p.x - f.x, dz = p.z - f.z;
-        if (dx * dx + dz * dz < 0.78 * 0.78 && Math.abs((p.y + 0.95) - f.y) < 1.1) {
+        if (dx * dx + dz * dz < (p.rush > 0 ? 16 : .86) && Math.abs((p.y + 0.95) - f.y) < (p.rush > 0 ? 4 : 1.25)) {
           f.taken = true;
           if (this.coop && !this.applyingRemote) this.sendNet({ t: 'fruit', id: f.index });
           this.addFruit(1);
@@ -1901,21 +1933,12 @@ export class Game {
       this.playerShadow.visible = false;
     }
 
-    // Aku Aku mask orbits Crash while a mask shield is active
-    if (this.akuModel) {
-      const showAku = p.masks > 0 && !p.dead && !this.finishPending && this.state === 'playing';
-      this.akuModel.visible = showAku;
-      if (showAku) {
-        const a = this.time * 2.6;
-        this.akuModel.position.set(
-          p.x + Math.sin(a) * 0.95,
-          p.y + 1.85 + Math.sin(this.time * 3.4) * 0.12,
-          p.z + Math.cos(a) * 0.5 - 0.15,
-        );
-        this.akuModel.rotation.y = Math.PI + Math.sin(a) * 0.5;
-        this.akuModel.rotation.z = Math.sin(this.time * 2.2) * 0.08;
-      }
-    }
+    for (const ear of parts.ears) ear.rotation.x = -.36 - Math.min(.75,Math.abs(p.vz)*.1) + Math.sin(p.anim*9)*.08;
+    this.botModel.visible = !p.dead;
+    this.botModel.position.set(p.x+.86,p.y+1.59+Math.sin(this.time*4)*.11,p.z-.3);
+    this.botModel.rotation.y = Math.PI + Math.sin(this.time*2)*.24;
+    this.botModel.rotation.z = Math.sin(this.time*3)*.12;
+    if (p.rush>0 && Math.random()<.6) this.spawnParticles(p.x,p.y+.28,p.z,0x40ffff,1,2);
     // spin blur ring
     if (this.spinRing) {
       const showSpin = p.spinActive && !p.dead && !this.finishPending && this.state === 'playing';
@@ -1940,7 +1963,7 @@ export class Game {
       } else {
         const bob = Math.sin(this.time * 3 + f.bob) * 0.1;
         dummy.position.set(f.x, f.y + bob, f.z);
-        dummy.rotation.set(0, this.time * 2.2 + f.bob, 0);
+        dummy.rotation.set(-.2, Math.sin(this.time * 3 + f.bob)*.74, this.time*1.4);
         dummy.scale.setScalar(1);
       }
       dummy.updateMatrix();
@@ -1996,11 +2019,11 @@ export class Game {
     const p = this.player;
     const d = this.d;
     let tx = p.x * 0.55;
-    let ty = 5.15 + p.y * 0.55;
-    let tz = p.z - 8.8;
+    let ty = 4.65 + p.y * 0.57;
+    let tz = p.z - 6.2;
     let lx = p.x * 0.35;
-    let ly = p.y + 1.25;
-    let lz = p.z + 3.8;
+    let ly = 1.38 + p.y * .68;
+    let lz = p.z + 4.3;
     if (d && d.boss) {
       tx = p.x * 0.42;
       ty = 5.6 + Math.max(0, p.y * 0.35);
@@ -2025,8 +2048,18 @@ export class Game {
       this.camPos.z,
     );
     this.camera.lookAt(this.camLook);
+    this.sun.target.position.set(0,0,p.z+6);
+    this.sun.position.set(-10,16,p.z-3);
+    // Crop the sky to the display aspect and follow the pilot gently.
+    const sky = this.scene.background;
+    if (sky?.image?.width) {
+      const fraction = this.camera.aspect * sky.image.height / sky.image.width;
+      sky.repeat.set(.96*Math.min(fraction,1),.96*Math.min(1/fraction,1));
+      sky.offset.set((1-sky.repeat.x)*.5 - clamp(p.x*.005,-.018,.018),
+        (1-sky.repeat.y)*.5 + clamp(p.y*.004,-.018,.018));
+    }
     // subtle FOV kick while spinning / boss
-    const targetFov = (this.camera.aspect < 0.9 ? 74 : this.camera.aspect < 1.25 ? 68 : 62) + (p.spinActive ? 2.5 : 0);
+    const targetFov = (this.camera.aspect < 0.9 ? 74 : this.camera.aspect < 1.25 ? 68 : 62) + (p.flight>0 ? 9 : p.spinActive ? 2.5 : 0);
     this.camera.fov = expLerp(this.camera.fov, targetFov, 6, dt);
     this.camera.updateProjectionMatrix();
 
@@ -2035,51 +2068,6 @@ export class Game {
     }
   }
 
-  // ── Attract animation ──
-  updateAttract(dt) {
-    const t = this.time;
-    if (this.attrWaterTex) {
-      this.attrWaterTex.offset.x = (t * 0.025) % 1;
-      this.attrWaterTex.offset.y = (t * 0.014) % 1;
-    }
-    this.camera.position.set(3.0 + Math.sin(t * 0.22) * 0.9, 2.65 + Math.sin(t * 0.31) * 0.18, 12.6 + Math.sin(t * 0.17) * 0.4);
-    this.camera.lookAt(-0.4, 1.35, 4.8);
-    if (this.attractCrash) {
-      const c = this.attractCrash;
-      const parts = c.userData.parts;
-      const b = Math.sin(t * 2.2);
-      c.position.y = 0.02 + Math.abs(Math.sin(t * 2.2)) * 0.03;
-      parts.body.position.y = b * 0.02;
-      parts.armL.rotation.x = b * 0.05;
-      parts.armR.rotation.x = -b * 0.05;
-      parts.head.rotation.z = Math.sin(t * 1.1) * 0.07;
-      parts.head.rotation.y = Math.sin(t * 0.7) * 0.12;
-      parts.tail.rotation.z = Math.sin(t * 3.2) * 0.18;
-      // occasional spin
-      const cycle = t % 7;
-      if (cycle > 5.7 && cycle < 6.25) {
-        c.rotation.y = 0.32 + (cycle - 5.7) * 22;
-        parts.armL.rotation.z = -1.25; parts.armR.rotation.z = 1.25;
-      } else {
-        c.rotation.y = 0.32;
-        parts.armL.rotation.z = -0.22; parts.armR.rotation.z = 0.22;
-      }
-    }
-    if (this.attractFruits) {
-      this.attractFruits.forEach((f, i) => {
-        f.position.y = 1.9 + Math.sin(t * 2.6 + i * 0.9) * 0.18;
-        f.rotation.y = t * 1.8 + i;
-      });
-    }
-    if (this.attractClouds) {
-      for (const c of this.attractClouds) {
-        c.mesh.position.x += c.speed * dt;
-        if (c.mesh.position.x > 30) c.mesh.position.x = -30;
-      }
-    }
-  }
-
-  // ── Frame loop ──
   loop(now) {
     requestAnimationFrame(this.loop);
     const dtRaw = (now - this.lastFrame) / 1000;
@@ -2088,93 +2076,57 @@ export class Game {
     this.time += dt;
     const p = this.player;
 
-    if (this.state === 'title') {
-      this.updateAttract(dt);
-      this.updateParticles(dt);
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
+    if (this.state !== 'playing') return;
 
-    if (this.state === 'playing' || this.state === 'paused' || this.state === 'gameover' || this.state === 'complete') {
-      if (this.state === 'playing') {
-        if (!this.finishPending) this.elapsed += dt;
-        if (this.d) {
-          updateMovers(this.d, dt, this.player);
-          this.updatePlayer(dt);
-          this.updateCrates(dt);
-          this.updateEnemies(dt);
-          this.updateBoss(dt);
-          this.updateHazards(dt);
-          this.updateFruitMeshes(dt);
-          this.updateFlames();
+    if (!this.finishPending) this.elapsed += dt;
+    if (this.d) {
+      this.updateGear(dt);
+      updateMovers(this.d, dt, this.player);
+      this.updatePlayer(dt);
+      this.updateCrates(dt);
+      this.updateEnemies(dt);
+      this.updateBoss(dt);
+      this.updateHazards(dt);
+      this.updateFruitMeshes(dt);
+      this.updateFlames();
 
-          // water scroll
-          if (this.d.waterTex) {
-            this.d.waterTex.offset.x = (this.time * 0.028) % 1;
-            this.d.waterTex.offset.y = (this.time * 0.016) % 1;
-          }
-
-          this.updateRemote(dt);
-          if (this.coop && this.coop.net && this.coop.net.isConnected) {
-            this.netSendAccum += dt;
-            if (this.netSendAccum >= 0.05) {
-              this.netSendAccum = 0;
-              this.sendNet({
-                t: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3),
-                yaw: +p.yaw.toFixed(2), spin: p.spinActive ? 1 : 0, dead: p.dead ? 1 : 0,
-              });
-            }
-            if (this.coop.role === 'host' && this.d.boss) {
-              this.netBossAccum += dt;
-              if (this.netBossAccum >= 0.22) {
-                this.netBossAccum = 0;
-                const b = this.d.boss;
-                this.sendNet({ t: 'bossState', state: b.state, hp: b.hp, x: b.x, alive: b.alive, timer: Math.min(1.5, Math.max(0, b.timer)) });
-              }
-            }
-          }
-
-          if (this.finishPending) {
-            this.finishTimer -= dt;
-            if (this.finishTimer <= 0) {
-              this.finishPending = false;
-              this.completeLevel();
-            }
-          }
-        }
-        this.updateCamera(dt);
-        this.cb.onHud?.(this.hudState());
-      } else if (this.state === 'complete') {
-        // keep the world alive behind the results card
-        this.updateRemote(dt);
-        this.updateEnemies(dt);
-        this.updateCrates(dt);
-        this.updateHazards(dt);
-        this.updateFruitMeshes(dt);
-        this.updateFlames();
-        this.updateCamera(dt);
-        this.updatePlayer(dt);
-      } else if (this.state === 'gameover') {
-        this.updateRemote(dt);
-        this.updateCrates(dt);
-        this.updateEnemies(dt);
-        this.updateHazards(dt);
-        this.updateFruitMeshes(dt);
-        this.updateFlames();
-        this.updateCamera(dt);
-        if (this.player.dead) {
-          this.player.deadTimer += dt;
-          this.player.vy -= GRAVITY * 0.55 * dt;
-          this.player.y = Math.max(-5, this.player.y + this.player.vy * dt);
-          this.playerModel.position.set(this.player.x, this.player.y, this.player.z);
-          this.playerModel.rotation.x += dt * 9;
+      for (const obj of this.d.group.children) {
+        if (obj.userData.range) {
+          const dz = obj.userData.range - p.z;
+          obj.visible = dz > -25 && dz < 58;
         }
       }
-      this.updateParticles(dt);
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
+      this.updateRemote(dt);
+      if (this.coop && this.coop.net && this.coop.net.isConnected) {
+        this.netSendAccum += dt;
+        if (this.netSendAccum >= 0.05) {
+          this.netSendAccum = 0;
+          this.sendNet({
+            t: 'p', x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3),
+            yaw: +p.yaw.toFixed(2), spin: p.spinActive ? 1 : 0, dead: p.dead ? 1 : 0,
+          });
+        }
+        if (this.coop.role === 'host' && this.d.boss) {
+          this.netBossAccum += dt;
+          if (this.netBossAccum >= 0.22) {
+            this.netBossAccum = 0;
+            const b = this.d.boss;
+            this.sendNet({ t: 'bossState', state: b.state, hp: b.hp, x: b.x, alive: b.alive, timer: Math.min(1.5, Math.max(0, b.timer)) });
+          }
+        }
+      }
 
+      if (this.finishPending) {
+        this.finishTimer -= dt;
+        if (this.finishTimer <= 0) {
+          this.finishPending = false;
+          this.completeLevel();
+        }
+      }
+    }
+    this.updateCamera(dt);
+    this.cb.onHud?.(this.hudState());
+    this.updateParticles(dt);
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -7,36 +7,20 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CrashB" />
-    <meta name="description" content="Crash Bandicoot: a fan-made, mobile-first 3D platformer tribute with all 28 stages and two-phone co-op." />
+    <meta name="apple-mobile-web-app-title" content="Boltbound" />
+    <meta name="description" content="Race across sky islands with a chain cannon and jet boots. Solo or two-phone co-op." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Crash Bandicoot — Mobile Tribute</title>
+    <title>Boltbound · Sky Courier</title>
   </head>
   <body class="touch-auto">
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-        <symbol id="i-fruit" viewBox="0 0 24 24">
-          <path fill="#ff9a2e" d="M12 6c5 0 8 3.6 8 8.2C20 18.6 16.5 22 12 22S4 18.6 4 14.2C4 9.6 7 6 12 6z"/>
-          <path fill="#3fbf4a" d="M12 7c0-3 2-5 5-5 0 3-2 5-5 5z"/>
-        </symbol>
-        <symbol id="i-mask" viewBox="0 0 24 24">
-          <path fill="#7bd14a" d="M12 2c6 0 9 4 9 10s-3 10-9 10S3 18 3 12 6 2 12 2z"/>
-          <circle cx="8.5" cy="10" r="2.2" fill="#ffe37a"/><circle cx="15.5" cy="10" r="2.2" fill="#ffe37a"/>
-          <circle cx="8.5" cy="10" r="1" fill="#20140a"/><circle cx="15.5" cy="10" r="1" fill="#20140a"/>
-          <path fill="#f4e9c8" d="M7 15h10v3H7z"/><path fill="#20140a" d="M9 15h1v3H9zm4 0h1v3h-1z"/>
-        </symbol>
-        <symbol id="i-life" viewBox="0 0 24 24">
-          <circle cx="12" cy="9" r="6" fill="#ff8a24"/>
-          <path fill="#2857d8" d="M5 16h14v6H5z"/>
-          <circle cx="9" cy="8" r="1.5" fill="#fff"/><circle cx="15" cy="8" r="1.5" fill="#fff"/>
-          <circle cx="9" cy="8" r=".7" fill="#111"/><circle cx="15" cy="8" r=".7" fill="#111"/>
-        </symbol>
-        <symbol id="i-crate" viewBox="0 0 24 24">
-          <rect x="3" y="3" width="18" height="18" rx="2" fill="#c78a4c" stroke="#7a4a22" stroke-width="2"/>
-          <path d="M6 6l12 12M18 6L6 18" stroke="#7a4a22" stroke-width="1.6"/>
-        </symbol>
+        <symbol id="i-fruit" viewBox="0 0 24 24"><path fill="#ffbc09" stroke="#ffef79" stroke-width="2" fill-rule="evenodd" d="M1 12 6 3H18L23 12 18 21H6ZM8 12a4 4 0 108 0 4 4 0 10-8 0"/></symbol>
+        <symbol id="i-mask" viewBox="0 0 24 24"><path fill="#38edff" stroke="#a4fcff" stroke-width="2" d="M12 2 21 6Q21 18 12 22Q3 18 3 6Z"/></symbol>
+        <symbol id="i-life" viewBox="0 0 24 24"><path fill="#ff5570" stroke="#ffc3db" stroke-width="1.6" d="M12 7C4-3-4 9 5 16L12 22 19 16C28 9 20-3 12 7Z"/></symbol>
+        <symbol id="i-crate" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#1e3154" stroke="#ff9533" stroke-width="3"/><path d="m7 7 10 10m0-10L7 17" stroke="#ff9533" stroke-width="3"/></symbol>
         <symbol id="i-clock" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/>
           <path d="M12 7v6l4 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
@@ -60,8 +44,8 @@
       <div id="hud" class="hidden">
         <div class="hud-top">
           <div class="hud-group left">
-            <div class="hud-chip" title="Wumpa fruit"><svg class="icon"><use href="#i-fruit"/></svg><span id="hud-fruit">0</span></div>
-            <div class="hud-chip masks" id="hud-masks-chip" title="Aku Aku masks"><span id="hud-masks"></span></div>
+            <div class="hud-chip" title="Bolts"><svg class="icon"><use href="#i-fruit"/></svg><span id="hud-fruit">0</span></div>
+            <div class="hud-chip masks" id="hud-masks-chip" title="Shields"><span id="hud-masks"></span></div>
             <div class="hud-chip" title="Lives"><svg class="icon"><use href="#i-life"/></svg><span id="hud-lives">4</span></div>
           </div>
           <div class="hud-center">
@@ -82,9 +66,10 @@
 
         <div id="levelBanner">
           <div id="bannerKicker">ISLAND 1 · STAGE 1</div>
-          <div id="bannerTitle">N. Sanity Beach</div>
+          <div id="bannerTitle">Cloudskip Pier</div>
         </div>
 
+        <div id="combo"></div>
         <div id="toast"></div>
 
         <div id="touchControls">
@@ -93,30 +78,42 @@
             <div id="joystickKnob"></div>
           </div>
           <div id="actionButtons">
+            <button id="btnFire" class="action-btn fire" aria-label="Hold to fire chain cannon">FIRE</button>
             <button id="btnSpin" class="action-btn spin" aria-label="Spin attack">SPIN</button>
             <button id="btnJump" class="action-btn jump" aria-label="Jump">JUMP</button>
           </div>
         </div>
-        <div id="desktopHint">WASD / Arrows move · SPACE jump · E spin · ESC pause</div>
+        <div id="desktopHint">WASD / Arrows move · SPACE double jump · F hold to fire · E spin · ESC pause</div>
       </div>
 
       <!-- Title -->
       <section id="titleScreen" class="screen">
         <div class="title-wrap">
-          <div class="logo-kicker">MOBILE TRIBUTE</div>
-          <h1 class="logo"><span class="logo-crash">CRASH</span><span class="logo-bandicoot">BANDICOOT</span></h1>
-          <p class="tagline">Wumpa Island is calling. Run, jump, spin.</p>
+          <h1 aria-label="Boltbound">
+            <svg class="wordmark" viewBox="0 0 520 245" aria-hidden="true">
+              <defs>
+                <linearGradient id="ice" x2="0" y2="1"><stop offset=".52" stop-color="white"/><stop offset="1" stop-color="#67e6ff"/></linearGradient>
+                <linearGradient id="sun" x2="0" y2="1"><stop offset=".35" stop-color="#ffeb56"/><stop offset="1" stop-color="#ff7a09"/></linearGradient>
+                <g id="mark" stroke-linejoin="round" stroke="#06183f" stroke-width="19" paint-order="stroke">
+                  <text x="44" y="120" textLength="405" lengthAdjust="spacingAndGlyphs" fill="url(#ice)">BOLT</text>
+                  <text x="20" y="215" textLength="469" lengthAdjust="spacingAndGlyphs" fill="url(#sun)">BOUND</text>
+                </g>
+              </defs>
+              <g transform="translate(43 1) skewX(-12)">
+                <use href="#mark" y="10"/>
+                <use href="#mark"/>
+                <path fill="#ffcb13" stroke="#06183f" stroke-width="7" d="M410 1H460L425 46H451L371 125L396 65H369Z"/>
+              </g>
+            </svg>
+          </h1>
           <div class="title-buttons">
-            <button id="btnPlay" class="btn primary big">PLAY</button>
-            <button id="btnCoop" class="btn secondary">PLAY WITH FRIEND</button>
-            <div class="row">
-              <button id="btnHow" class="btn ghost">HOW TO PLAY</button>
-              <button id="btnSettings" class="btn ghost">SETTINGS</button>
-            </div>
+            <button id="btnPlay" class="btn primary"><svg viewBox="0 0 24 24"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg><span id="playText">PLAY</span></button>
+            <button id="btnCoop" class="btn secondary"><svg viewBox="0 0 24 24"><circle cx="8" cy="7" r="4"/><circle cx="18" cy="8" r="3"/><path d="M0 21Q0 12 8 12T16 21ZM15 13Q24 11 24 21H18Q18 15 15 13"/></svg>TWO-PLAYER</button>
+            <button id="btnDaily" class="btn daily"><svg viewBox="0 0 24 24"><use href="#i-clock"/></svg>DAILY RUN</button>
+            <div class="row"><button id="btnHow">How to play</button><button id="btnSettings">Settings</button></div>
           </div>
           <div class="title-progress" id="titleProgress"></div>
         </div>
-        <div class="title-footer">Fan-made, code-generated tribute · 28 stages · works offline</div>
       </section>
 
       <!-- Stage select -->
@@ -152,6 +149,7 @@
               <div class="room-label">ROOM CODE</div>
               <div id="roomCode" class="room-code">-----</div>
               <div id="hostStatus" class="room-status">Waiting for your friend…</div>
+              <button id="btnInvite" class="btn ghost small">SHARE INVITE</button>
               <button id="btnStartCoop" class="btn primary" disabled>START STAGE</button>
             </div>
           </div>
@@ -159,7 +157,7 @@
             <label class="field-label" for="coopCodeInput">Room code</label>
             <input id="coopCodeInput" class="code-input" maxlength="5" placeholder="ABCDE" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" />
             <button id="btnJoinRoom" class="btn primary">JOIN ROOM</button>
-            <div id="joinStatus" class="room-status">Ask your friend for their 5-letter code.</div>
+            <div id="joinStatus" class="room-status">Ask your friend for their 5-character code.</div>
           </div>
           <p class="coop-help">The phones connect directly to each other. If it can't connect, put both phones on the same Wi-Fi and try again.</p>
         </div>
@@ -169,7 +167,7 @@
       <div id="pauseScreen" class="overlay hidden">
         <div class="card small-card">
           <div class="card-kicker">PAUSED</div>
-          <h2 id="pauseTitle">N. Sanity Beach</h2>
+          <h2 id="pauseTitle">Cloudskip Pier</h2>
           <div class="stack">
             <button id="btnResume" class="btn primary">RESUME</button>
             <button id="btnRestart" class="btn secondary">RESTART STAGE</button>
@@ -183,7 +181,7 @@
       <div id="completeScreen" class="overlay hidden">
         <div class="card results-card">
           <div class="card-kicker" id="completeKicker">STAGE CLEAR</div>
-          <h2 id="completeTitle">N. Sanity Beach</h2>
+          <h2 id="completeTitle">Cloudskip Pier</h2>
           <div id="completeUnlock" class="unlock-line hidden"></div>
           <div id="gemWrap" class="gem-wrap">
             <svg class="icon gem"><use href="#i-gem"/></svg>
@@ -191,10 +189,12 @@
           </div>
           <div class="stats-grid">
             <div class="stat"><small>TIME</small><b id="statTime">0:00</b></div>
-            <div class="stat"><small>FRUIT</small><b id="statFruit">0</b></div>
+            <div class="stat"><small>BOLTS</small><b id="statFruit">0</b></div>
             <div class="stat"><small>CRATES</small><b id="statCrates">0/0</b></div>
             <div class="stat"><small>LIVES</small><b id="statLives">4</b></div>
           </div>
+          <div id="chainResult"></div>
+          <button class="btn ghost small" id="btnShare">SHARE RUN</button>
           <div id="completeButtons" class="result-buttons">
             <button id="btnNextLevel" class="btn primary">NEXT STAGE</button>
             <button id="btnReplay" class="btn secondary">REPLAY</button>
@@ -208,7 +208,7 @@
       <div id="gameoverScreen" class="overlay hidden">
         <div class="card small-card">
           <div class="card-kicker">GAME OVER</div>
-          <h2>WUMPA'D!</h2>
+          <h2>OUT OF JUICE</h2>
           <p class="card-text">Out of lives. Shake it off and jump back in.</p>
           <div class="stack">
             <button id="btnRetry" class="btn primary">TRY AGAIN</button>
@@ -221,24 +221,19 @@
       <div id="howModal" class="overlay hidden">
         <div class="card how-card">
           <div class="card-kicker">HOW TO PLAY</div>
-          <h2>Spin, jump, repeat.</h2>
+          <h2>Deliver the charge</h2>
           <div class="how-grid">
             <div>
-              <h3>Touch</h3>
-              <p>Use the joystick on the left to move in 3D. Tap <b>JUMP</b> to leap and <b>SPIN</b> to attack.</p>
-              <h3>Keyboard</h3>
-              <p><b>WASD / Arrows</b> move · <b>Space</b> jump · <b>E</b> or <b>Shift</b> spin · <b>Esc</b> pause.</p>
+              <h3>Reach the gold gate</h3>
+              <p>Steer with the stick or WASD / arrows. Tap Jump or Space twice for a jet jump. Run over green arrows for an automatic launch.</p>
+              <h3>Break the blockade</h3>
+              <p>Hold Fire or F to chain shots. Spin or E smashes nearby targets. Dodge red TNT. Spin into bosses when they wobble.</p>
             </div>
             <div>
-              <h3>Crash rules</h3>
-              <ul>
-                <li><b>Crates:</b> spin or stomp them. Bounce crates launch you high.</li>
-                <li><b>TNT:</b> starts a 3-second fuse. Clear the blast or hop away.</li>
-                <li><b>Aku Aku mask crates</b> absorb one hit. Three masks stack.</li>
-                <li><b>Checkpoints</b> save your respawn spot.</li>
-                <li><b>Gems</b> are awarded for breaking every crate in a stage.</li>
-                <li><b>Bosses</b> can only be hurt while dizzy. Dodge their attack, then spin in.</li>
-              </ul>
+              <h3>Overdrive</h3>
+              <p>Chain five hits within three seconds of each other for five seconds of six-target shots and magnetic pickups. Fly close to a teammate for six-target shots anytime.</p>
+              <h3>Chase a perfect run</h3>
+              <p>Blue crates grant shields. Collect 100 bolts for a life. Smash all crates for a gem. Daily Run rotates at midnight UTC and has its own record.</p>
             </div>
           </div>
           <button id="btnHowClose" class="btn primary">GOT IT</button>

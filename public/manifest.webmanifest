@@ -1,7 +1,7 @@
 {
-  "name": "Crash Bandicoot — Mobile Tribute",
-  "short_name": "CrashB",
-  "description": "A fan-made, mobile-first 3D platformer tribute with all 28 stages and two-phone co-op.",
+  "name": "Boltbound",
+  "short_name": "Boltbound",
+  "description": "A sky-hopping 3D co-op platformer with jet boots and chain lightning.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",

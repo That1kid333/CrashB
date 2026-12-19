@@ -15,10 +15,10 @@ const THEME_MUSIC = {
   storm:      { bpm: 130, root: 44, scale: [0, 2, 3, 6, 7],  lead: 'sawtooth', bassWave: 'sawtooth', perc: 'metal' },
   dark:       { bpm: 108, root: 39, scale: [0, 1, 3, 6, 8],  lead: 'sine',     bassWave: 'triangle', perc: 'none' },
   lab:        { bpm: 146, root: 43, scale: [0, 2, 3, 7, 10], lead: 'square',   bassWave: 'sawtooth', perc: 'metal' },
-  boss_jungle:{ bpm: 148, root: 44, scale: [0, 2, 3, 7, 8],  lead: 'sawtooth', bassWave: 'square',   perc: 'tribal' },
-  boss_ruins: { bpm: 148, root: 42, scale: [0, 1, 4, 7, 8],  lead: 'sawtooth', bassWave: 'square',   perc: 'rock' },
-  boss_lab:   { bpm: 152, root: 41, scale: [0, 2, 3, 7, 10], lead: 'square',   bassWave: 'sawtooth', perc: 'metal' },
-  boss_cortex:{ bpm: 156, root: 40, scale: [0, 1, 3, 6, 9],  lead: 'sawtooth', bassWave: 'sawtooth', perc: 'metal' },
+  boss_ram:{ bpm: 148, root: 44, scale: [0, 2, 3, 7, 8],  lead: 'sawtooth', bassWave: 'square',   perc: 'tribal' },
+  boss_mill: { bpm: 148, root: 42, scale: [0, 1, 4, 7, 8],  lead: 'sawtooth', bassWave: 'square',   perc: 'rock' },
+  boss_tank:   { bpm: 152, root: 41, scale: [0, 2, 3, 7, 10], lead: 'square',   bassWave: 'sawtooth', perc: 'metal' },
+  boss_star:{ bpm: 156, root: 40, scale: [0, 1, 3, 6, 9],  lead: 'sawtooth', bassWave: 'sawtooth', perc: 'metal' },
 };
 
 function midi(n) {
@@ -233,6 +233,7 @@ export class AudioEngine {
     const n = (dur, vol, freq, type, delay = 0) => this.noise(t + delay, dur, vol, freq, type, out);
     switch (name) {
       case 'jump': tone(320, 620, 0.16, 'square', 0.16); break;
+      case 'arc': tone(1750, 140, .13, 'sawtooth', .085); tone(850, 2100, .08, 'sine', .1); break;
       case 'spin': n(0.22, 0.22, 900, 'bandpass'); tone(180, 480, 0.2, 'sawtooth', 0.08); break;
       case 'bounce': tone(240, 760, 0.22, 'triangle', 0.22); tone(480, 1200, 0.18, 'sine', 0.1, 0.03); break;
       case 'crate': n(0.12, 0.35, 700, 'lowpass'); tone(160, 70, 0.12, 'square', 0.14); break;

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = process.env.PLAYTEST_PORT || 4178;
 const URL = `http://127.0.0.1:${PORT}/`;
-const CHROME = process.env.CHROME_PATH || ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => fs.existsSync(p));
+const CHROME = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p) => fs.existsSync(p));
 if (!CHROME) { console.error('Chromium not found. Set CHROME_PATH.'); process.exit(1); }
 
 const server = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--host', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
@@ -21,10 +21,10 @@ try {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(URL, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__crash && window.__crash.game.state === 'title');
+  await page.waitForFunction(() => window.__bolt && window.__bolt.game.state === 'title');
 
   await page.evaluate(() => {
-    const g = window.__crash.game;
+    const g = window.__bolt.game;
     g.setQuality('low');
     let t = performance.now() + 500;
     window.requestAnimationFrame = (cb) => setTimeout(() => { t += 50; cb(t); }, 0);
@@ -53,7 +53,7 @@ try {
         if (stunned && b.def.type === 'boulder') tx = b.x + Math.sin(g.time * 5) * 2.6;
         const dz = p.z - (b.z - 1.8);
         const sz = stunned ? (dz < -0.3 ? 1 : dz > 0.3 ? -1 : 0) : (p.z < 2.9 ? 1 : p.z > 3.6 ? -1 : 0);
-        g.setStick(Math.max(-1, Math.min(1, (tx - p.x) * 3)), sz);
+        g.setStick(-Math.max(-1, Math.min(1, (tx - p.x) * 3)), sz);
         if (p.grounded) {
           for (const h of g.hazards) {
             if (h.delay > 0 && h.timer > 0) continue;
@@ -69,6 +69,7 @@ try {
         return;
       }
 
+      g.pressFire();
       const pzAhead = p.z + 0.9;
       let cur = surfAt(d, p.x, pzAhead, p.y + 1.2);
       if (!cur) {
@@ -77,13 +78,13 @@ try {
           if (s.decorIsland) continue;
           if (s.zEnd < p.z - 0.15 || s.zStart > p.z + 4.9) continue;
           if (s.top > p.y + 2.1) continue;
-          if (Math.abs(s.cx) > 2.4) continue;
+          if (Math.abs(s.cx) > 3) continue;
           if (!best || s.zStart < best.zStart) best = s;
         }
         cur = best;
       }
       let targetX = cur ? cur.cx : 0;
-      if (Math.abs(targetX) > 2.6) targetX = 0;
+      if (Math.abs(targetX) > 3) targetX = 0;
 
       // Side-step rolling boulders when the floor is wide enough, otherwise jump them.
       const under = p.grounded ? surfAt(d, p.x, p.z + 0.1, p.y + 0.45) : null;
@@ -102,7 +103,7 @@ try {
           }
         }
       }
-      g.setStick(Math.max(-1, Math.min(1, (targetX - p.x) * 3)), 1);
+      g.setStick(-Math.max(-1, Math.min(1, (targetX - p.x) * 3)), 1);
       if (p.spinCooldown <= 0) { g.pressSpin(); inc('spins'); }
 
       if (p.grounded) {
@@ -123,7 +124,7 @@ try {
   let failed = 0;
   for (let id = 1; id <= 28; id++) {
     await page.evaluate((id) => {
-      const g = window.__crash.game;
+      const g = window.__bolt.game;
       g.clearInput();
       window.__botInfo = {};
       g.loadLevel(id, { lives: 60 });
@@ -131,11 +132,11 @@ try {
     }, id);
     let done = false;
     try {
-      await page.waitForFunction(() => window.__crash.game.state === 'complete', null, { timeout: 30000, polling: 100 });
+      await page.waitForFunction(() => window.__bolt.game.state === 'complete', null, { timeout: 30000, polling: 100 });
       done = true;
     } catch (e) {}
     const r = await page.evaluate(() => {
-      const g = window.__crash.game;
+      const g = window.__bolt.game;
       return { state: g.state, name: g.d.def.name, deaths: g.player.deaths, lives: g.player.lives, z: +g.player.z.toFixed(1), goal: g.d.goal ? +g.d.goal.z.toFixed(1) : 'boss', bossHp: g.d.boss ? g.d.boss.hp : undefined, info: window.__botInfo };
     });
     if (!done) failed++;

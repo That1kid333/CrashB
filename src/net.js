@@ -1,7 +1,7 @@
 // Tiny PeerJS wrapper: WebRTC DataConnection between two phones, no server of our own.
 import Peer from 'peerjs';
 
-const PREFIX = 'crashb-mp-v2-';
+const PREFIX = 'boltbound-v1-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const ICE = {
@@ -105,7 +105,7 @@ export class Net {
     peer.on('open', () => {
       if (this.peer !== peer) return;
       opened = true;
-      const conn = peer.connect(PREFIX + code, { reliable: true, metadata: { game: 'crashb' } });
+      const conn = peer.connect(PREFIX + code, { reliable: true, metadata: { game: 'boltbound' } });
       this._attach(conn);
       this._joinTimeout = setTimeout(() => {
         this._joinTimeout = null;

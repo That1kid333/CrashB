@@ -1,16 +1,23 @@
-/* CrashB service worker: app shell + hashed assets cached for offline play. */
-const CACHE = 'crashb-v1';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+/* Boltbound service worker: app shell + hashed assets cached for offline play. */
+const CACHE = 'boltbound-v1';
+const SHELL = ['/cover.webp', '/sky1.webp', '/sky2.webp', '/sky3.webp', '/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+
+async function cacheApp(cache) {
+  await cache.addAll(SHELL);
+  const html = await (await cache.match('/index.html')).text();
+  const assets = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g), match => match[1]);
+  await cache.addAll(assets);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE).then((cache) => cacheApp(cache)).then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && /^(boltbound-|crashb-)/.test(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 

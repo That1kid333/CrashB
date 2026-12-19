@@ -1,10 +1,11 @@
 import './style.css';
 import { Game } from './game.js';
 import { AudioEngine } from './audio.js';
-import { LEVELS, ISLANDS, getLevel, levelsOfIsland } from './levels.js';
+import { LEVELS, ISLANDS, dailyStage, getLevel, levelsOfIsland } from './levels.js';
 import { Net, makeRoomCode, normalizeCode } from './net.js';
 
-const SAVE_KEY = 'crashb_save_v2';
+const SAVE_KEY = 'boltbound_save_v1';
+let dailyDay = null;
 const defaultSave = () => ({
   unlocked: 1,
   levels: {},
@@ -84,7 +85,7 @@ function fmtTime(sec) {
 }
 
 function showBanner(def) {
-  const kicker = def.isBoss ? `BOSS · ISLAND ${def.island}` : `ISLAND ${def.island} · STAGE ${def.id} OF ${LEVELS.length}`;
+  const kicker = dailyDay !== null ? 'DAILY RUN' : def.isBoss ? `BOSS · WORLD ${def.island}` : `WORLD ${def.island} · STAGE ${def.id} OF ${LEVELS.length}`;
   $('bannerKicker').textContent = kicker;
   $('bannerTitle').textContent = def.name;
   const el = $('levelBanner');
@@ -104,6 +105,11 @@ function showToast(text) {
 // ── HUD ──
 function updateHud(st) {
   if (!st) return;
+  const combo = st.rush > 0 ? 'OVERDRIVE  ' + Math.ceil(st.rush) + 's' : st.chain > 1 ? st.chain + '× CHAIN' : '';
+  if (combo !== hudCache.combo) {
+    $('combo').textContent = combo;
+    hudCache.combo = combo;
+  }
   if (hudCache.fruit !== st.fruit) { hudCache.fruit = st.fruit; $('hud-fruit').textContent = st.fruit; }
   if (hudCache.lives !== st.lives) { hudCache.lives = st.lives; $('hud-lives').textContent = st.lives; }
   if (hudCache.masks !== st.masks) {
@@ -134,6 +140,7 @@ function updateBossHud(info) {
 
 // ── Title ──
 function showTitle() {
+  dailyDay = null;
   closeNet();
   coopSession = null;
   hideOverlays();
@@ -141,11 +148,11 @@ function showTitle() {
   $('hud').classList.add('hidden');
   $('loadingVeil').classList.add('hidden');
   $('titleScreen').classList.remove('hidden');
-  $('btnPlay').textContent = save.unlocked > 1 ? 'CONTINUE' : 'PLAY';
+  $('playText').textContent = save.unlocked > 1 ? 'CONTINUE' : 'PLAY';
   const gems = Object.values(save.levels).filter((r) => r && r.gem).length;
   $('titleProgress').textContent = save.unlocked > 1
     ? `Stage ${Math.min(save.unlocked, LEVELS.length)} / ${LEVELS.length} · ${gems} gem${gems === 1 ? '' : 's'} collected`
-    : `${LEVELS.length} stages across 3 islands · two-phone co-op`;
+    : `28 stages  ·  3 worlds  ·  4 bosses`;
   game.showAttract();
   audio.setTheme('beach');
   audio.sfx('back');
@@ -157,6 +164,7 @@ function islandOfUnlocked() {
   return lvl ? lvl.island : 1;
 }
 function showMap(island) {
+  dailyDay = null;
   if (game.state !== 'title') game.showAttract();
   hideScreens();
   hideOverlays();
@@ -184,8 +192,9 @@ function renderMap() {
   const unlockedCount = levels.filter((l) => l.id <= save.unlocked).length;
   const gems = levels.filter((l) => save.levels[l.id]?.gem).length;
   const banner = $('islandBanner');
+  $('mapScreen').style.setProperty('--sky', 'url(/sky' + isl.id + '.webp)');
   banner.style.borderColor = isl.accent + '88';
-  banner.innerHTML = `<div><div class="ib-name" style="color:${isl.color}">${isl.name}</div><div class="ib-sub">${isl.subtitle}</div></div><div class="ib-count">${unlockedCount}/${levels.length} open · ${gems}/${levels.length} gems</div>`;
+  banner.innerHTML = `<div><div class="ib-name" style="color:${isl.color}">${isl.name}</div><div class="ib-sub">${isl.subtitle}</div></div><div class="ib-count">${unlockedCount}/${levels.length} open · ${gems}/${levels.filter(l => !l.isBoss).length} gems</div>`;
   $('mapProgressLabel').textContent = `Stage ${Math.min(save.unlocked, LEVELS.length)} of ${LEVELS.length} unlocked`;
 
   const grid = $('levelGrid');
@@ -218,7 +227,8 @@ function renderMap() {
   }
 }
 
-function startSingle(levelId, lives = 4) {
+function startSingle(levelId, lives = 4, day = null) {
+  dailyDay = day;
   closeNet();
   coopSession = null;
   hideOverlays();
@@ -230,20 +240,25 @@ function startSingle(levelId, lives = 4) {
 function handleComplete(results) {
   lastResults = results;
   const def = results.def;
-  const prev = save.levels[def.id] || {};
-  save.levels[def.id] = {
+  const daily = dailyDay !== null;
+  const prev = (daily ? save.daily?.day === dailyDay && save.daily : save.levels[def.id]) || {};
+  const record = {
     gem: Boolean(prev.gem || results.gem),
     best: prev.best != null ? Math.min(prev.best, results.time) : results.time,
     fruit: Math.max(prev.fruit || 0, results.fruit),
     crates: Math.max(prev.crates || 0, results.crates),
   };
+  if (daily) save.daily = {day:dailyDay,...record};
+  else save.levels[def.id] = record;
   const prevUnlocked = save.unlocked;
-  if (def.id + 1 > save.unlocked && def.id + 1 <= LEVELS.length) save.unlocked = def.id + 1;
+  if (!daily && def.id + 1 > save.unlocked && def.id + 1 <= LEVELS.length) save.unlocked = def.id + 1;
   persist();
 
-  $('completeKicker').textContent = results.isBoss ? 'BOSS DEFEATED' : 'STAGE CLEAR';
+  $('btnShare').textContent = 'SHARE RUN';
+  $('chainResult').textContent = 'BEST CHAIN  ' + results.bestChain + '×  ·  ' + results.deaths + ' FALLS';
+  $('completeKicker').textContent = daily ? 'DAILY RUN  ·  BEST ' + record.best.toFixed(2) + 's' : results.isBoss ? 'BOSS DEFEATED' : 'STAGE CLEAR';
   $('completeTitle').textContent = def.name;
-  $('statTime').textContent = fmtTime(results.time);
+  $('statTime').textContent = results.time.toFixed(2) + 's';
   $('statFruit').textContent = results.fruit;
   $('statCrates').textContent = results.isBoss ? '—' : `${results.crates}/${results.totalCrates}`;
   $('statLives').textContent = results.lives;
@@ -277,7 +292,7 @@ function handleComplete(results) {
 function configureCompleteButtons(results) {
   const coopOn = isCoopActive();
   const def = results?.def;
-  const next = def ? getLevel(def.id + 1) : null;
+  const next = def && dailyDay === null ? getLevel(def.id + 1) : null;
   $('coopWait').classList.add('hidden');
   $('completeButtons').classList.remove('hidden');
   $('btnToMap').textContent = coopOn ? 'LEAVE ROOM' : 'STAGE MAP';
@@ -301,6 +316,7 @@ function handleGameOver(info) {
 
 function pauseGame() {
   if (game.state !== 'playing') return;
+  $('btnRestart').classList.toggle('hidden', game.coop?.role === 'guest');
   game.pause();
   audio.sfx('select');
   $('pauseScreen').classList.remove('hidden');
@@ -351,6 +367,7 @@ function setJoinStatus(text, cls = '') {
   el.className = `room-status${cls ? ' ' + cls : ''}`;
 }
 function openCoop() {
+  dailyDay = null;
   closeNet();
   coopSession = null;
   hideScreens();
@@ -385,7 +402,7 @@ function resetCoopUI() {
   $('btnJoinRoom').disabled = false;
   $('coopCodeInput').disabled = false;
   $('coopCodeInput').value = '';
-  setJoinStatus('Ask your friend for their 5-letter code.');
+  setJoinStatus('Ask your friend for their 5-character code.');
 }
 function setCoopTab(tab) {
   coopTab = tab;
@@ -465,7 +482,9 @@ function createRoom() {
   $('btnCreateRoom').disabled = true;
   $('btnStartCoop').disabled = true;
   $('roomCode').textContent = code;
+  $('btnInvite').textContent = 'SHARE INVITE';
   $('hostRoom').classList.remove('hidden');
+  $('hostRoom').scrollIntoView({block:'nearest'});
   setHostStatus('Creating room…');
   wireNetHandlers();
   net.host(code);
@@ -476,7 +495,7 @@ function joinRoom() {
   const code = normalizeCode($('coopCodeInput').value);
   $('coopCodeInput').value = code;
   if (code.length !== 5) {
-    setJoinStatus('Enter the 5-letter room code.', 'err');
+    setJoinStatus('Enter the 5-character room code.', 'err');
     return;
   }
   coopSession = { role: 'guest', code, levelId: null };
@@ -556,7 +575,7 @@ function closeNet() {
 // ── Game over buttons ──
 $('btnRetry').addEventListener('click', () => {
   audio.sfx('select');
-  startSingle(game.levelId);
+  startSingle(game.levelId, 4, dailyDay);
 });
 $('btnGameoverMap').addEventListener('click', () => {
   if (isCoopActive()) { quitToMap(); } else { audio.sfx('back'); showMap(); }
@@ -592,7 +611,7 @@ $('btnReplay').addEventListener('click', () => {
     startCoopLevel(res.def.id, { lives: 4 }, 'host');
   } else {
     audio.sfx('select');
-    startSingle(res.def.id);
+    startSingle(res.def.id, 4, dailyDay);
   }
 });
 $('btnToMap').addEventListener('click', () => {
@@ -605,6 +624,36 @@ $('btnToMap').addEventListener('click', () => {
 });
 
 // ── Title / map / coop buttons ──
+$('btnDaily').addEventListener('click', () => {
+  const day = Math.floor(Date.now()/86400000);
+  startSingle(dailyStage(day).id, 4, day);
+});
+$('btnShare').addEventListener('click', async () => {
+  const r = lastResults;
+  if (!r) return;
+  const label = dailyDay !== null ? 'Daily ' + new Date(dailyDay*86400000).toISOString().slice(0,10) : 'Stage ' + r.def.id;
+  const text = 'Boltbound · ' + label + ' · ' + r.def.name + ' in ' + r.time.toFixed(2) + 's · ' + r.bestChain + '× chain. Can you beat it?';
+  const url = location.origin + '/';
+  await shareRun('btnShare', text, url);
+});
+
+$('btnInvite').addEventListener('click', () => {
+  if (!coopSession?.code) return;
+  const code = coopSession.code;
+  shareRun('btnInvite','Join my Boltbound run! Room ' + code, location.origin + '/?room=' + code);
+});
+
+async function shareRun(button, text, url) {
+  try {
+    if (navigator.share) await navigator.share({title:'Boltbound',text,url});
+    else {
+      await navigator.clipboard.writeText(text + ' ' + url);
+      $(button).textContent = 'COPIED!';
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') window.prompt('Copy link',text + ' ' + url);
+  }
+}
 $('btnPlay').addEventListener('click', () => { audio.sfx('select'); showMap(); });
 $('btnCoop').addEventListener('click', openCoop);
 $('btnHow').addEventListener('click', () => { audio.sfx('select'); $('howModal').classList.remove('hidden'); });
@@ -754,6 +803,7 @@ function bindActionButton(el, down, up) {
   el.addEventListener('pointercancel', end);
   el.addEventListener('lostpointercapture', end);
 }
+bindActionButton($('btnFire'), () => game.pressFire(), () => { game.input.fire = false; });
 bindActionButton($('btnJump'), () => game.pressJump(), () => game.releaseJump());
 bindActionButton($('btnSpin'), () => game.pressSpin(), () => game.releaseSpin());
 $('btn-pause').addEventListener('click', pauseGame);
@@ -780,10 +830,18 @@ window.addEventListener('keydown', unlockAudio);
 // ── Boot ──
 applySettings();
 showTitle();
+const invite = new URLSearchParams(location.search).get('room');
+if (/^[A-Z0-9]{5}$/i.test(invite || '')) {
+  openCoop();
+  setCoopTab('join');
+  $('coopCodeInput').value = normalizeCode(invite);
+  setJoinStatus('Invite received. Tap Join Room to connect.');
+  history.replaceState(null, '', location.pathname);
+}
 game.start();
 
 // Expose a tiny debugging / e2e hook
-window.__crash = {
+window.__bolt = {
   game, audio, net,
   get save() { return save; },
   get coopSession() { return coopSession; },

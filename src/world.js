@@ -15,7 +15,7 @@ export function buildLevel(def, art) {
   const d = {
     def, art, rng,
     group: new THREE.Group(),
-    surfaces: [],
+    surfaces: [], pads: [],
     crates: [],
     enemies: [],
     fruits: [],
@@ -239,7 +239,7 @@ export function buildLevel(def, art) {
 
   const addArch = (s, z, style) => {
     const x = s.width / 2 + 0.35;
-    const h = 4.4;
+    const h = 6.8;
     const mat = art.groundMat(style === 'metal' ? 'metal' : (T.accent === 'moss' ? 'moss' : 'stone'), 1, 1);
     for (const side of [-1, 1]) {
       const pil = art.box(0.62, h, 0.62, mat, s.cx + side * x, s.top + h / 2, z);
@@ -263,12 +263,6 @@ export function buildLevel(def, art) {
   }
 
   function buildStage() {
-    // water
-    const water = art.makeWaterPlane(d.length + 20, 180);
-    d.group.add(water.mesh);
-    d.waterTex = water.texture;
-    d.waterMesh = water.mesh;
-
     // start pad (extends behind the spawn so stepping back doesn't drop you in the water)
     const start = addFloor(0, 0, 7.4, 16, -4, T.ground);
     decorateSides(start, 2);
@@ -276,25 +270,51 @@ export function buildLevel(def, art) {
     let z = 12;
     let y = 0;
 
-    const mix = def.mix;
-    let lastType = null;
-    let repeat = 0;
-    let blocks = 0;
-
-    const chooseType = () => {
-      let type = weightedPick(rng, mix);
-      if (type === lastType && repeat >= 1) {
-        for (let tries = 0; tries < 4 && type === lastType; tries++) type = weightedPick(rng, mix);
-      }
-      if (type === lastType) repeat++; else { repeat = 0; lastType = type; }
-      return type;
-    };
-
-    while (z < def.length - 14 && blocks < 40) {
-      blocks++;
-      const type = chooseType();
-
-      if (type === 'run') {
+    // The first volley teaches chaining before the first pit.
+    for (const x of [-1, 0, 1]) placeCrate(x ? 'basic' : 'aku', x, 0, 10);
+    if (def.id === 2) placeCrate('tnt', 2.45, 0, 8);
+    for (const type of def.route) {
+      if (type === 'launch') {
+        const runway = addFloor(0, y, 5, 8, z);
+        const pad = art.makeBooster();
+        pad.position.set(0, y + 0.025, z + 6);
+        d.group.add(pad);
+        d.pads.push({ z: z + 6, y, mesh: pad });
+        decorateSides(runway, 1);
+        addFruitArc(0, y + 1, y + 4.6, z + 6, z + 15, 9);
+        const ring = art.makeHoop();
+        ring.position.set(0, y + 4.4, z + 10.5);
+        d.group.add(ring);
+        const landing = addFloor(0, y, 7, 9, z + 13);
+        addFruitLine(landing, 0, 0.45);
+        maybeCheckpoint(landing);
+        z += 22;
+      } else if (type === 'fork') {
+        const sign = rng() < 0.5 ? 1 : -1;
+        for (const side of [-1, 1]) {
+          const high = side === sign;
+          const x = side * 2.65;
+          const fork = addFloor(x, y + (high ? 0.85 : 0), high ? 2.6 : 3.6, 10, z + 1.5);
+          addFruitLine(fork, x, 0.12, 7);
+          if (high) placeCrate('mystery', x, fork.top, z + 9);
+          else addEnemy(fork);
+        }
+        const join = addFloor(0, y, 8, 8, z + 13);
+        decorateSides(join, 1);
+        maybeCheckpoint(join);
+        z += 21;
+      } else if (type === 'cargo') {
+        const deck = addFloor(0, y, 7, 14, z);
+        for (let i = 0; i < 3; i++) {
+          const x = (i - 1) * 1.65;
+          placeCrate(i === 1 ? 'fruit' : 'basic', x, y, z + 5 + i * 1.4);
+          placeCrate(i === 1 ? 'mystery' : 'basic', x + 0.92, y, z + 5 + i * 1.4);
+        }
+        addEnemyAt('crab', 0, y, z + 11, deck);
+        decorateSides(deck, 1);
+        maybeCheckpoint(deck);
+        z += 14;
+      } else if (type === 'run') {
         const w = range(rng, 6.0, 7.3);
         const dep = range(rng, 8.5, 12);
         const s = addFloor(0, y, w, dep, z, T.ground);
@@ -422,12 +442,12 @@ export function buildLevel(def, art) {
         z += gap1;
         const mw = 3.1, md = 3.0;
         const kind = (T.ground === 'metal' || T.ground === 'lab' || T.ground === 'plate') ? 'metal' : 'wood';
-        const m1 = addMover(0, y, mw, md, z, kind, { amp: 1.9, speed: 0.55, phase: rng() * 6.28 });
+        const m1 = addMover(0, y, mw, md, z, kind, { amp: 1.5, speed: 0.55, phase: rng() * 6.28 });
         decorateSides(m1, 0);
         z += md;
         const gap2 = 1.7;
         z += gap2;
-        const m2 = addMover(0, y, mw, md, z, kind, { amp: 1.9, speed: 0.65, phase: rng() * 6.28 + Math.PI });
+        const m2 = addMover(0, y, mw, md, z, kind, { amp: 1.5, speed: 0.65, phase: rng() * 6.28 + Math.PI });
         z += md;
         const gap3 = 2.0;
         addFruitArc(0, y + 1.0, y + 1.9, z, z + gap3, 3);
@@ -476,22 +496,9 @@ export function buildLevel(def, art) {
     d.length = goalZ;
     d.endSurface = end;
 
-    // scatter a few floating fruit bonuses / hidden crates along end
-    if (def.theme === 'dark' || def.theme === 'boss_cortex') {
-      // moon
-      const moon = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 10), art.glowMat(0xfff2c8));
-      art.geos.push(moon.geometry);
-      moon.position.set(-38, 42, def.length * 0.5 + 40);
-      d.group.add(moon);
-    }
   }
 
   function buildBossArena() {
-    const water = art.makeWaterPlane(120, 200);
-    d.group.add(water.mesh);
-    d.waterTex = water.texture;
-    d.waterMesh = water.mesh;
-
     const arena = addFloor(0, 0, 19, 25, -4, T.ground);
     arena.zStart = -4; arena.zEnd = 21; arena.minZ = -4; arena.maxZ = 21;
     // decorative edge ring
@@ -606,10 +613,15 @@ export function resolveCrateBlocking(d, player) {
         player.x += (dx / dist) * push;
         player.z += (dz / dist) * push;
       } else {
-        // center inside crate: push along smallest axis
-        const lx = player.x - c.x, lz = player.z - c.z;
-        if (Math.abs(lz) > Math.abs(lx)) player.z += Math.sign(lz || 1) * (c.half + r);
-        else player.x += Math.sign(lx || 1) * (c.half + r);
+        // Resolve a deep overlap toward the nearest free face of the row.
+        // Pushing sideways into a neighboring crate would otherwise trap the pilot.
+        const gap = c.half + r + .001;
+        const faces = [[c.x-gap,player.z],[c.x+gap,player.z],[player.x,c.z-gap],[player.x,c.z+gap]];
+        const distance = ([x,z]) => Math.hypot(x-player.x,z-player.z);
+        const free = faces.sort((a,b) => distance(a)-distance(b)).find(([x,z]) =>
+          !d.crates.some(other => other.alive && player.y < other.top-.12 && player.y+1.45 >= other.bottom &&
+            Math.abs(other.x-x) < other.half+r && Math.abs(other.z-z) < other.half+r));
+        [player.x,player.z] = free || faces[0];
       }
     }
   }
