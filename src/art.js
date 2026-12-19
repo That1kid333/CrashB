@@ -124,7 +124,10 @@ export class Art {
   // keep their own transforms, collision surfaces and animation state.
   batchScenery(d) {
     const dynamic = new Set([d.portal, d.boss?.mesh,
-      ...[...d.crates,...d.enemies,...d.checkpoints,...d.movers].map(o => o.mesh || o.decor)]);
+      ...[...d.crates,...d.enemies,...d.checkpoints,...d.movers].map(o => o.mesh || o.decor),
+      ...(d.vents || []).flatMap(v => [v.jet, v.cap]),
+      ...(d.crushers || []).flatMap(c => [c.head, c.mark]),
+      ...(d.tokens || []).map(t => t.mesh)]);
     const groups = new Map();
     const paint = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
     this.mats.push(paint);
@@ -495,6 +498,27 @@ export class Art {
       bodyG.position.y = 0.55;
       g.add(bodyG);
       g.userData.body = bodyG;
+    } else if (type === 'turret') {
+      const base = this.mat(0x445066);
+      const dark = this.mat(0x1e2636);
+      const glow = this.mat(0x67f7ff, { emissive: 0x1a8c99 });
+      const bodyG = new THREE.Group();
+      bodyG.add(this.box(0.95, 0.5, 0.95, base, 0, 0.25, 0));
+      const dome = new THREE.Mesh(this.geoSphere(0.4, 8, 6), dark);
+      dome.position.y = 0.68;
+      dome.scale.set(1, 0.75, 1);
+      bodyG.add(dome);
+      const head = new THREE.Group();
+      head.position.set(0, 0.95, 0);
+      head.add(this.box(0.54, 0.38, 0.6, base, 0, 0, 0));
+      for (const s of [-1, 1]) head.add(this.box(0.2, 0.2, 0.86, dark, s * 0.15, 0.02, 0.5));
+      const eye = new THREE.Mesh(this.geoSphere(0.12, 7, 5), glow);
+      eye.position.set(0, 0.08, 0.33);
+      head.add(eye);
+      bodyG.add(head);
+      g.add(bodyG);
+      g.userData.body = head;
+      g.userData.head = head;
     } else {
       const rock = this.mat(0x8b8a84);
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 0), rock);

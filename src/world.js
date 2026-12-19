@@ -1,4 +1,6 @@
-// Procedural-but-deterministic level construction for all 28 stages.
+// Deterministic level construction for all 28 stages.
+// Every course is authored in levels.js as a list of sections; this file turns
+// those sections into platforms, hazards, cargo, enemies, secrets and a par time.
 import * as THREE from 'three';
 import { mulberry32, pick, range, weightedPick } from './rng.js';
 
@@ -21,11 +23,16 @@ export function buildLevel(def, art) {
     fruits: [],
     movers: [],
     checkpoints: [],
+    tokens: [],
+    vents: [],
+    crushers: [],
+    chaseZones: [],
     activeCheckpoint: null,
     goal: null,
-    goalZ: def.length,
+    goalZ: def.length || 0,
     spawn: { x: 0, y: 0.02, z: 3 },
-    length: def.length,
+    length: 0,
+    parTime: 30,
     time: 0,
     dark: Boolean(def.dark || T.dark),
     slippery: Boolean(def.slippery),
@@ -43,18 +50,30 @@ export function buildLevel(def, art) {
       minX: cx - width / 2, maxX: cx + width / 2,
       minZ: zStart, maxZ: zStart + depth,
       top, width, depth, zStart, zEnd: zStart + depth, cx,
-      kind: kind || T.ground, mesh,
+      kind: kind || T.ground, mesh, solid: true,
     };
     d.surfaces.push(s);
     return s;
   };
 
-  const addMover = (cx, top, width, depth, zStart, kind, opts) => {
+  const addMover = (cx, top, width, depth, zStart, kind, opts = {}) => {
     const s = addFloor(cx, top, width, depth, zStart, kind, opts);
-    const m = { ...s, baseX: cx, baseZ: zStart + depth / 2, phase: opts.phase || 0, speed: opts.speed || 0.6, amp: opts.amp || 1.5, prevX: cx };
-    // replace surface entry with the mover itself so player.ground references it
+    const axis = opts.axis || 'x';
+    const m = {
+      ...s, baseX: cx, baseY: top, baseZ: zStart + depth / 2,
+      phase: opts.phase || 0, blinkPhase: opts.blinkPhase || 0,
+      speed: opts.speed ?? 0.6, amp: opts.amp ?? 1.5,
+      prevX: cx, prevY: top, axis,
+      blink: axis === 'blink', solid: true, ghost: null,
+    };
     d.surfaces[d.surfaces.length - 1] = m;
     d.movers.push(m);
+    if (axis === 'blink') {
+      // Always-visible landing pad marker so the route stays readable when the platform blinks off.
+      const ghost = art.box(width - 0.3, 0.05, depth - 0.3, art.glowMat(0x5fe8ff, 0.22), cx, top + 0.04, zStart + depth / 2);
+      d.group.add(ghost);
+      m.ghost = ghost;
+    }
     return m;
   };
 
@@ -72,14 +91,13 @@ export function buildLevel(def, art) {
         const w = s.width;
         const x = s.cx + side * (w / 2 + 1.4 + rng() * 2.1);
         const topY = Math.max(T.waterY + 0.75, s.top - 1.0);
-        // chunky little island base
         const baseKind = T.ground === 'metal' || T.ground === 'plate' || T.ground === 'lab' ? 'metal' : (rng() < 0.5 ? 'rock' : T.trim);
         const base = art.makePlatform(x, topY, 2.0, 2.2, z, baseKind, { trim: false, thick: 1.4 });
         d.group.add(base);
         d.surfaces.push({
           minX: x - 1.0, maxX: x + 1.0, minZ: z - 1.1, maxZ: z + 1.1,
           top: topY, width: 2.0, depth: 2.2, zStart: z - 1.1, zEnd: z + 1.1, cx: x,
-          kind: baseKind, mesh: base, decorIsland: true,
+          kind: baseKind, mesh: base, decorIsland: true, solid: true,
         });
         const decor = art.makeDecor(kind);
         decor.position.set(x + (rng() - 0.5) * 0.5, topY, z + (rng() - 0.5) * 0.5);
@@ -94,7 +112,7 @@ export function buildLevel(def, art) {
 
   const maybeCheckpoint = (s) => {
     if (def.boss) return;
-    if (s.zEnd < d.nextCheckpoint || s.width < 2.4 || s.depth < 5) return;
+    if (s.zEnd < d.nextCheckpoint || s.width < 2.4 || s.depth < 4.2) return;
     if (d.checkpoints.length >= 4) return;
     const x = s.cx + (s.width / 2 - 0.65);
     const z = s.zStart + Math.min(1.6, s.depth / 2);
@@ -107,9 +125,10 @@ export function buildLevel(def, art) {
       trigger: { minX: s.minX, maxX: s.maxX, z },
       idx: d.checkpoints.length,
     });
-    d.nextCheckpoint = s.zEnd + Math.max(36, def.length / 3.4);
+    const spacing = 46 + (def.route?.length || 8) * 4.5;
+    d.nextCheckpoint = s.zEnd + spacing;
   };
-  d.nextCheckpoint = Math.max(34, def.length * 0.28);
+  d.nextCheckpoint = 30;
 
   const addFruit = (x, y, z) => {
     d.fruits.push({ x, y, z, taken: false, bob: rng() * 6.28, index: d.fruits.length });
@@ -129,6 +148,18 @@ export function buildLevel(def, art) {
       const t = (i + 0.5) / count;
       addFruit(x, yStart + (peak - yStart) * Math.sin(Math.PI * t), z0 + (z1 - z0) * t);
     }
+  };
+
+  const maybeToken = (x, y, z) => {
+    if (d.tokens.length >= 3) return false;
+    if (d.tokens.some((t) => Math.hypot(t.x - x, t.z - z) < 4)) return false;
+    const geo = new THREE.OctahedronGeometry(0.32, 0);
+    art.geos.push(geo);
+    const mesh = new THREE.Mesh(geo, art.glowMat(0x66f6ff));
+    mesh.position.set(x, y, z);
+    d.group.add(mesh);
+    d.tokens.push({ x, y, z, mesh, taken: false, index: d.tokens.length, bob: rng() * 6.28 });
+    return true;
   };
 
   const placeCrate = (type, x, floorY, z, stackLevel = 0) => {
@@ -154,12 +185,13 @@ export function buildLevel(def, art) {
   };
 
   const addCratePattern = (s, chanceMult = 1) => {
-    if (rng() > def.crateChance * chanceMult) return;
+    if (s.width < 2.85 || s.depth < 3.2) return;
+    if (rng() > 0.82 * chanceMult) return;
     const mid = s.zStart + s.depth * (0.4 + rng() * 0.15);
     const w = s.width;
     const side = rng() < 0.5 ? -1 : 1;
     const patterns = [];
-    if (w >= 5.2) patterns.push(['line3', 22], ['stack', 20], ['tntRow', 10], ['machine', 8]);
+    if (w >= 5.2) patterns.push(['line3', 20], ['stack', 20], ['tntRow', 12], ['machine', 9], ['wall', 10]);
     patterns.push(['single', 22], ['bounce', 10], ['aku', 8], ['fruitCache', 10], ['zLine', 14], ['mystery', 6]);
     const pat = weightedPick(rng, patterns);
     if (pat === 'line3') {
@@ -178,6 +210,11 @@ export function buildLevel(def, art) {
       placeCrate('bounce', x, s.top, mid - 1.1);
       placeCrate('tnt', x, s.top, mid + 0.1);
       placeCrate('basic', x, s.top, mid + 1.3);
+    } else if (pat === 'wall') {
+      // Four-wide crate wall: chain cannon or TNT clears it, otherwise you go around.
+      const n = Math.min(4, Math.floor((w - 0.6) / 0.92));
+      for (let i = 0; i < n; i++) placeCrate(randomType(['checkpoint']), s.cx + (i - (n - 1) / 2) * 0.92, s.top, mid);
+      placeCrate('fruit', s.cx, s.top, mid, 1);
     } else if (pat === 'single') {
       const x = s.cx + side * (w / 2 - 0.85);
       placeCrate(randomType(['checkpoint']), x, s.top, mid);
@@ -205,8 +242,9 @@ export function buildLevel(def, art) {
     const e = {
       type, x, y, z, homeX: x, homeZ: z, mesh, floorY: y, alive: true,
       phase: rng() * 6.28, dir: rng() < 0.5 ? -1 : 1,
-      speed: type === 'crab' ? 1.7 : type === 'lizard' ? 2.0 : type === 'hog' ? 4.6 : type === 'drone' ? 2.4 : 0,
+      speed: type === 'crab' ? 1.9 : type === 'lizard' ? 2.2 : type === 'hog' ? 4.9 : type === 'drone' ? 2.6 : 0,
       activated: false, radius: type === 'hog' ? 0.62 : 0.54,
+      fireTimer: 0.9 + rng() * 1.2,
       bounds: {
         cx: s.cx, halfW: Math.max(0.2, s.width / 2 - 0.75),
         zMin: s.zStart + 0.8, zMax: s.zEnd - 0.8,
@@ -217,9 +255,9 @@ export function buildLevel(def, art) {
     return e;
   };
 
-  const addEnemy = (s, frac = 0.55) => {
+  const addEnemy = (s, frac = 0.55, force = false) => {
     if (!def.enemies || !def.enemies.length) return;
-    if (rng() < 0.2) return;
+    if (!force && rng() < 0.12) return;
     const type = pick(rng, def.enemies);
     const x = s.cx + (rng() * 2 - 1) * Math.max(0, s.width / 2 - 1.15);
     let z = s.zStart + s.depth * frac;
@@ -230,10 +268,10 @@ export function buildLevel(def, art) {
     }
     const y = type === 'drone' ? s.top + 1.65 : s.top;
     addEnemyAt(type, x, y, z, s);
-    if (rng() < 0.18 && s.width > 5) {
+    if (rng() < 0.22 && s.width > 5 && s.depth > 8) {
       const type2 = pick(rng, def.enemies);
       const x2 = s.cx + (rng() * 2 - 1) * Math.max(0, s.width / 2 - 1.15);
-      addEnemyAt(type2, x2, type2 === 'drone' ? s.top + 1.65 : s.top, s.zStart + s.depth * Math.min(0.8, frac + 0.2), s);
+      addEnemyAt(type2, x2, type2 === 'drone' ? s.top + 1.65 : s.top, s.zStart + s.depth * Math.min(0.82, frac + 0.22), s);
     }
   };
 
@@ -255,6 +293,51 @@ export function buildLevel(def, art) {
     }
   };
 
+  // ── Timed hazards & secret pickups ──
+  const addVent = (x, y, z, period = 2.4, phase = rng()) => {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.9, 0.12, 12), art.mat(0x1b2b4a));
+    ring.position.set(x, y + 0.06, z);
+    d.group.add(ring);
+    const geo = new THREE.CylinderGeometry(0.42, 0.62, 2.6, 9);
+    art.geos.push(geo);
+    const jet = new THREE.Mesh(geo, art.glowMat(0x7dff8a, 0.82));
+    jet.position.set(x, y + 0.16, z);
+    jet.visible = false;
+    d.group.add(jet);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 12), art.glowMat(0xffc857, 0.75));
+    cap.position.set(x, y + 0.13, z);
+    d.group.add(cap);
+    d.vents.push({ x, y, z, period, phase, radius: 0.86, jet, cap, active: false, warn: false });
+  };
+
+  const addCrusher = (x, y, z, period = 2.0, phase = rng()) => {
+    const mat = art.mat(T.ground === 'metal' || T.ground === 'lab' || T.ground === 'plate' ? 0x546a8f : 0x6a5a48);
+    const col = art.box(0.55, 3.4, 0.55, mat, x, y + 4.9, z);
+    d.group.add(col);
+    const headMat = art.mat(0x2b3a5d);
+    const head = art.box(1.9, 0.55, 1.9, headMat);
+    const trim = art.box(2.02, 0.12, 2.02, art.glowMat(0xffb03a, 0.9), 0, -0.24, 0);
+    head.add(trim);
+    head.position.set(x, y + 3.0, z);
+    d.group.add(head);
+    const mark = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.06, 14), art.glowMat(0xff5a3c, 0.55));
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(x, y + 0.045, z);
+    d.group.add(mark);
+    d.crushers.push({ x, y, z, half: 0.92, head, mark, period, phase, topY: y + 3.0, down: false, warn: false });
+  };
+
+  const addPosts = (s) => {
+    const postMat = art.groundMat('wood', 1, 1);
+    const w = s.width;
+    for (let pz = s.zStart + 0.8; pz < s.zEnd - 0.2; pz += 2.4) {
+      for (const side of [-1, 1]) {
+        d.group.add(art.box(0.16, 0.8, 0.16, postMat, s.cx + side * (w / 2 - 0.12), s.top + 0.4, pz));
+        d.group.add(art.box(0.12, 0.12, 2.2, postMat, s.cx + side * (w / 2 - 0.12), s.top + 0.78, pz + 0.1));
+      }
+    }
+  };
+
   // ── Build the stage ──
   if (def.boss) {
     buildBossArena();
@@ -263,227 +346,429 @@ export function buildLevel(def, art) {
   }
 
   function buildStage() {
-    // start pad (extends behind the spawn so stepping back doesn't drop you in the water)
-    const start = addFloor(0, 0, 7.4, 16, -4, T.ground);
+    const start = addFloor(0, 0, 8.4, 16, -4, T.ground);
     decorateSides(start, 2);
     addFruitLine(start, 0, 0.56, 4);
     let z = 12;
     let y = 0;
-
-    // The first volley teaches chaining before the first pit.
+    // The opening volley teaches chaining: three crates right in front of the spawn.
     for (const x of [-1, 0, 1]) placeCrate(x ? 'basic' : 'aku', x, 0, 10);
     if (def.id === 2) placeCrate('tnt', 2.45, 0, 8);
-    for (const type of def.route) {
-      if (type === 'launch') {
-        const runway = addFloor(0, y, 5, 8, z);
-        const pad = art.makeBooster();
-        pad.position.set(0, y + 0.025, z + 6);
-        d.group.add(pad);
-        d.pads.push({ z: z + 6, y, mesh: pad });
-        decorateSides(runway, 1);
-        addFruitArc(0, y + 1, y + 4.6, z + 6, z + 15, 9);
-        const ring = art.makeHoop();
-        ring.position.set(0, y + 4.4, z + 10.5);
-        d.group.add(ring);
-        const landing = addFloor(0, y, 7, 9, z + 13);
-        addFruitLine(landing, 0, 0.45);
-        maybeCheckpoint(landing);
-        z += 22;
-      } else if (type === 'fork') {
-        const sign = rng() < 0.5 ? 1 : -1;
-        for (const side of [-1, 1]) {
-          const high = side === sign;
-          const x = side * 2.65;
-          const fork = addFloor(x, y + (high ? 0.85 : 0), high ? 2.6 : 3.6, 10, z + 1.5);
-          addFruitLine(fork, x, 0.12, 7);
-          if (high) placeCrate('mystery', x, fork.top, z + 9);
-          else addEnemy(fork);
-        }
-        const join = addFloor(0, y, 8, 8, z + 13);
-        decorateSides(join, 1);
-        maybeCheckpoint(join);
-        z += 21;
-      } else if (type === 'cargo') {
-        const deck = addFloor(0, y, 7, 14, z);
-        for (let i = 0; i < 3; i++) {
-          const x = (i - 1) * 1.65;
-          placeCrate(i === 1 ? 'fruit' : 'basic', x, y, z + 5 + i * 1.4);
-          placeCrate(i === 1 ? 'mystery' : 'basic', x + 0.92, y, z + 5 + i * 1.4);
-        }
-        addEnemyAt('crab', 0, y, z + 11, deck);
-        decorateSides(deck, 1);
-        maybeCheckpoint(deck);
-        z += 14;
-      } else if (type === 'run') {
-        const w = range(rng, 6.0, 7.3);
-        const dep = range(rng, 8.5, 12);
-        const s = addFloor(0, y, w, dep, z, T.ground);
+
+    const metalT = T.ground === 'metal' || T.ground === 'plate' || T.ground === 'lab';
+    const floorKind = T.ground;
+
+    for (const sec of def.route) {
+      const t = sec.t;
+      const P = sec.p || [];
+
+      if (t === 'run') {
+        const dep = P[0] || 11;
+        const w = range(rng, 6.6, 7.6);
+        const s = addFloor(0, y, w, dep, z, floorKind);
         decorateSides(s, 2);
         addCratePattern(s, 1);
         addFruitLine(s, (rng() < 0.5 ? -1 : 1) * Math.max(0, w / 2 - 1.5), 0.6, 4);
         addEnemy(s, 0.62);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'gap') {
-        const gap = range(rng, 2.0, 3.0);
+        if (dep >= 11 && rng() < 0.55) addEnemy(s, 0.3);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'plaza') {
+        const enemies = P[0] || 2;
+        const w = range(rng, 12, 14.5);
+        const dep = range(rng, 15, 18);
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 2);
+        // Raised centre stage with a bounce crate to reach it.
+        const ped = addFloor(0, y + 1.2, 4.0, 4.0, z + dep * 0.5, floorKind);
+        placeCrate('mystery', 0, ped.top, z + dep * 0.5 + 2.0);
+        addFruitLine(ped, 0, 0.15, 3);
+        maybeToken(0, ped.top + 2.8, z + dep * 0.5 + 2.0);
+        placeCrate('bounce', 0, y, z + dep * 0.5 - 3.2);
+        // side cargo stacks
+        for (const side of [-1, 1]) {
+          const sx = side * (w / 2 - 2.4);
+          placeCrate('basic', sx, y, z + dep * 0.28);
+          placeCrate(pick(rng, ['fruit', 'basic', 'mystery']), sx, y, z + dep * 0.28, 1);
+          placeCrate(side < 0 ? 'fruit' : 'basic', sx, y, z + dep * 0.72);
+        }
+        addFruitLine(s, -w / 4, 0.1, 4);
+        addFruitLine(s, w / 4, 0.75, 4);
+        addEnemy(s, 0.3); addEnemy(s, 0.72);
+        if (enemies >= 3) addEnemy(s, 0.52);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'gap') {
+        const gap = P[0] || 3.2;
+        addFruitArc(0, y + 1.05, Math.max(y, y) + 2.05, z, z + gap, 4);
+        const zLand = z + gap;
         let ny = y;
         const r = rng();
-        if (r < 0.3 && y < 2.2) ny = y + 0.45;
-        else if (r < 0.55 && y > -0.4) ny = y - 0.45;
-        addFruitArc(0, y + 1.05, Math.max(y, ny) + 1.95, z, z + gap, 4);
-        z += gap;
-        const w = range(rng, 5.6, 6.8);
-        const dep = range(rng, 8.5, 11);
-        const s = addFloor(0, ny, w, dep, z, T.ground);
+        if (r < 0.3 && y < 5.5) ny = y + 0.45;
+        else if (r < 0.55 && y > -1.2) ny = y - 0.45;
+        const w = range(rng, 5.9, 6.9);
+        const dep = range(rng, 9, 11.5);
+        const s = addFloor(0, ny, w, dep, zLand, floorKind);
         decorateSides(s, 1);
         addCratePattern(s, 1);
         addFruitLine(s, 0, 0.62, 3);
         addEnemy(s, 0.58);
-        z += dep;
-        y = ny;
-        maybeCheckpoint(s);
-      } else if (type === 'stairs') {
-        let dir = rng() < 0.5 ? 1 : -1;
-        if (y > 1.8) dir = -1;
-        if (y < 0.0) dir = 1;
-        const w = range(rng, 5.0, 6.2);
-        const stepDepth = 2.25;
-        for (let i = 0; i < 4; i++) {
-          const topY = y + dir * 0.45 * (i + 1);
-          addFloor(0, topY, w, stepDepth, z, T.ground, { trim: false });
-          if (i === 1) addFruit(0, topY + 1.15, z + stepDepth / 2);
-          z += stepDepth;
-        }
-        y = y + dir * 0.45 * 4;
-        const dep = range(rng, 8.5, 10.5);
-        const s = addFloor(0, y, range(rng, 6.0, 7.0), dep, z, T.ground);
-        decorateSides(s, 1);
-        addCratePattern(s, 1);
-        addEnemy(s, 0.55);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'narrow') {
-        const w = range(rng, 2.5, 3.1);
-        const dep = range(rng, 10, 13.5);
-        const s = addFloor(0, y, w, dep, z, T.ground);
-        decorateSides(s, 1);
-        addCratePattern(s, 0.8);
-        addFruitLine(s, 0, 0.55, 5);
-        if (rng() < 0.8) addEnemy(s, 0.6);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'bridge') {
-        const w = 3.0;
-        const dep = range(rng, 12, 15.5);
-        const s = addFloor(0, y, w, dep, z, 'wood');
-        // posts and side rails
-        const postMat = art.groundMat('wood', 1, 1);
-        for (let pz = z + 1.5; pz < z + dep; pz += 2.6) {
-          for (const side of [-1, 1]) {
-            d.group.add(art.box(0.18, 0.95, 0.18, postMat, side * (w / 2 - 0.12), y + 0.47, pz));
-            d.group.add(art.box(0.14, 0.14, 2.6, postMat, side * (w / 2 - 0.12), y + 0.92, pz + 0.15));
-          }
-        }
-        decorateSides(s, 1);
-        addFruitLine(s, 0, 0.4, 6);
-        if (rng() < 0.6) addCratePattern(s, 0.55);
-        if (rng() < 0.7) addEnemy(s, 0.62);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'islands') {
-        const count = 3 + (rng() < 0.45 ? 1 : 0);
+        z = zLand + dep; y = ny; maybeCheckpoint(s);
+
+      } else if (t === 'islands') {
+        const count = P[0] || 3;
+        const gapBase = P[1] || 2.8;
         for (let i = 0; i < count; i++) {
-          const gap = i === 0 ? 1.9 : range(rng, 1.8, 2.15);
+          const gap = gapBase + (i > 0 ? (rng() - 0.5) * 0.3 : 0);
+          const cx = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.min(1.7, 0.6 + i * 0.2);
           let ny = y;
           const r = rng();
-          if (r < 0.35 && y < 2.2) ny = y + 0.45;
-          else if (r < 0.65 && y > -0.4) ny = y - 0.45;
-          addFruitArc(0, y + 1.0, Math.max(y, ny) + 1.9, z, z + gap, 3);
+          if (r < 0.33 && y < 5.5) ny = y + 0.5;
+          else if (r < 0.62 && y > -1.2) ny = y - 0.5;
+          addFruitArc(cx, y + 1.0, Math.max(y, ny) + 2.05, z, z + gap, 3);
           z += gap;
-          const w = range(rng, 2.85, 3.35);
-          const dep = range(rng, 2.85, 3.3);
-          const s = addFloor(0, ny, w, dep, z, T.ground);
-          if (rng() < 0.3) addCratePattern(s, 0.5);
-          addFruit(0, ny + 1.65, z + dep / 2);
-          z += dep;
-          y = ny;
+          const w = range(rng, 2.9, 3.4);
+          const dep = range(rng, 2.9, 3.4);
+          const s = addFloor(cx, ny, w, dep, z, floorKind);
+          if (rng() < 0.32) addCratePattern(s, 0.55);
+          if (rng() < 0.3 && count >= 4) addEnemy(s, 0.5);
+          addFruit(cx, ny + 1.65, z + dep / 2);
+          z += dep; y = ny;
         }
-        const gap = 1.9;
-        addFruitArc(0, y + 1.0, y + 1.9, z, z + gap, 3);
+        const gap = gapBase;
+        addFruitArc(0, y + 1.0, y + 2.0, z, z + gap, 3);
         z += gap;
-        const dep = range(rng, 8.2, 10);
-        const s = addFloor(0, y, range(rng, 6.0, 6.8), dep, z, T.ground);
+        const dep = range(rng, 8.5, 10);
+        const s = addFloor(0, y, range(rng, 6.2, 6.9), dep, z, floorKind);
         decorateSides(s, 1);
         addCratePattern(s, 1);
         addEnemy(s, 0.55);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'sidepath') {
-        const w = range(rng, 5.8, 6.6);
-        const dep = range(rng, 10, 12.5);
-        const side = rng() < 0.5 ? -1 : 1;
-        const main = addFloor(0, y, w, dep, z, T.ground);
-        const sideW = 3.4;
-        const sideDep = Math.min(7.2, dep - 3);
-        const sideZ = z + 1.8;
-        const sideCx = side * (w / 2 + 1.15 + sideW / 2);
-        const sideFloor = addFloor(sideCx, y, sideW, sideDep, sideZ, T.accent === 'stone' ? 'stone' : T.ground);
-        // sidepath reward
-        addCratePattern(sideFloor, 1.6);
-        addFruitLine(sideFloor, sideCx, 0.45, 4);
-        decorateSides(main, 2, { sides: 1, keepSide: -side });
-        addFruitLine(main, -side * Math.max(0, w / 2 - 1.4), 0.55, 3);
-        if (rng() < 0.6) addCratePattern(main, 0.6);
-        addEnemy(main, 0.62);
-        z += dep;
-        maybeCheckpoint(main);
-      } else if (type === 'moving') {
-        const gap1 = 2.0;
-        z += gap1;
-        const mw = 3.1, md = 3.0;
-        const kind = (T.ground === 'metal' || T.ground === 'lab' || T.ground === 'plate') ? 'metal' : 'wood';
-        const m1 = addMover(0, y, mw, md, z, kind, { amp: 1.5, speed: 0.55, phase: rng() * 6.28 });
-        decorateSides(m1, 0);
-        z += md;
-        const gap2 = 1.7;
-        z += gap2;
-        const m2 = addMover(0, y, mw, md, z, kind, { amp: 1.5, speed: 0.65, phase: rng() * 6.28 + Math.PI });
-        z += md;
-        const gap3 = 2.0;
-        addFruitArc(0, y + 1.0, y + 1.9, z, z + gap3, 3);
-        z += gap3;
-        const dep = range(rng, 8.2, 10);
-        const s = addFloor(0, y, range(rng, 6.0, 6.8), dep, z, T.ground);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'zigzag') {
+        const count = P[0] || 4;
+        let side = rng() < 0.5 ? 1 : -1;
+        for (let i = 0; i < count; i++) {
+          side = -side;
+          z += range(rng, 2.5, Math.min(3.25, 2.5 + i * 0.16));
+          const cx = side * range(rng, 2.25, 2.65);
+          const ny = y + (i % 2 ? 0.3 : -0.3);
+          const s = addFloor(cx, ny, 3.6, 4.2, z, floorKind);
+          addFruit(cx, ny + 1.6, z + 2.1);
+          if (i === count - 1) {
+            placeCrate(pick(rng, ['basic', 'fruit']), cx, ny, z + 3.0);
+            maybeToken(cx, ny + 2.6, z + 2.1);
+          }
+          z += 4.2; y = ny;
+        }
+        z += range(rng, 2.4, 3.0);
+        const dep = range(rng, 8.5, 10.5);
+        const s = addFloor(0, y, range(rng, 6.4, 7.2), dep, z, floorKind);
+        decorateSides(s, 1);
+        addCratePattern(s, 1);
+        addEnemy(s, 0.55);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'climb') {
+        const steps = P[0] || 4;
+        let side = rng() < 0.5 ? 1 : -1;
+        for (let i = 0; i < steps; i++) {
+          y += range(rng, 1.0, 1.25);
+          side = -side;
+          const cx = side * range(rng, 1.15, 1.5);
+          z += range(rng, 1.3, 1.7);
+          const s = addFloor(cx, y, 3.5, 3.4, z, floorKind);
+          if (i === steps - 1) {
+            placeCrate(pick(rng, ['mystery', 'fruit', 'aku']), cx, y, z + 1.7);
+            addFruitLine(s, cx, 0.2, 3);
+            maybeToken(cx, y + 1.55, z + 1.7);
+          } else {
+            addFruit(cx, y + 1.5, z + 1.7);
+          }
+          z += 3.4;
+        }
+        z += range(rng, 1.2, 1.6);
+        addFloor(0, y, 4.4, 4.2, z, floorKind);
+        z += 4.2;
+
+      } else if (t === 'drop') {
+        const steps = P[0] || 2;
+        for (let i = 0; i < steps; i++) {
+          z += range(rng, 2.0, 2.6);
+          const ny = Math.max(y - range(rng, 1.1, 1.4), -1.3);
+          y = ny;
+          const cx = i % 2 ? 0 : (rng() < 0.5 ? 1 : -1) * range(rng, 1.0, 1.6);
+          addFloor(cx, y, range(rng, 3.6, 4.4), range(rng, 3.4, 4.0), z, floorKind);
+          addFruit(cx, y + 1.5, z + 1.8);
+          z += 3.8;
+        }
+        z += range(rng, 1.8, 2.4);
+        const dep = range(rng, 8.5, 10.5);
+        const s = addFloor(0, y, range(rng, 6.4, 7.2), dep, z, floorKind);
+        decorateSides(s, 1);
+        addCratePattern(s, 1);
+        addEnemy(s, 0.55);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'narrow') {
+        const dep = P[0] || 11;
+        const w = range(rng, 2.05, 2.45);
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        addPosts(s);
+        addFruitLine(s, 0, 0.3, 5);
+        if (rng() < 0.8) placeCrate(pick(rng, ['basic', 'fruit']), (rng() < 0.5 ? -1 : 1) * Math.max(0, w / 2 - 0.62), y, z + dep * 0.5);
+        if (rng() < 0.75) addEnemy(s, 0.64);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'bridge') {
+        const holes = P[0] || 2;
+        let first = true;
+        for (let i = 0; i < holes; i++) {
+          const dep1 = range(rng, 2.9, 3.5);
+          const s = addFloor(0, y, 3.0, dep1, z, 'wood');
+          addPosts(s);
+          if (first) { addFruitLine(s, 0, 0.25, 3); first = false; }
+          z += dep1;
+          const gap = range(rng, 2.6, 3.1);
+          addFruitArc(0, y + 1.0, y + 1.95, z, z + gap, 3);
+          z += gap;
+        }
+        const lastDep = range(rng, 3.8, 4.4);
+        const s = addFloor(0, y, 3.2, lastDep, z, 'wood');
+        addPosts(s);
+        addCratePattern(s, 1.2);
+        addEnemy(s, 0.55);
+        z += lastDep; maybeCheckpoint(s);
+
+      } else if (t === 'moving') {
+        const count = P[0] || 2;
+        for (let i = 0; i < count; i++) {
+          z += range(rng, 1.9, 2.3);
+          const kind = metalT ? 'metal' : 'wood';
+          if (i % 2 === 1) {
+            const m = addMover(0, y, 3.2, 3.2, z, kind, {
+              axis: 'y', amp: range(rng, 0.65, 0.85), speed: range(rng, 0.5, 0.68), phase: rng() * 6.28,
+            });
+            m.baseY = y;
+            addFruit(0, y + 1.9, z + 1.6);
+          } else {
+            addMover(0, y, 3.2, 3.2, z, kind, {
+              axis: 'x', amp: range(rng, 1.6, 2.3), speed: range(rng, 0.55, 0.78), phase: rng() * 6.28,
+            });
+            addFruit(0, y + 1.7, z + 1.6);
+          }
+          z += 3.2;
+        }
+        z += range(rng, 1.9, 2.2);
+        const dep = range(rng, 8.5, 10.5);
+        const s = addFloor(0, y, range(rng, 6.2, 7.0), dep, z, floorKind);
+        decorateSides(s, 1);
+        addCratePattern(s, 1);
+        addEnemy(s, 0.55);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'blink') {
+        const count = P[0] || 3;
+        for (let i = 0; i < count; i++) {
+          z += range(rng, 2.0, 2.4);
+          addMover(0, y, 3.2, 3.2, z, floorKind, {
+            axis: 'blink', speed: range(rng, 0.55, 0.68), blinkPhase: -i * 1.6 + rng() * 0.2,
+          });
+          z += 3.2;
+        }
+        z += range(rng, 2.0, 2.3);
+        const dep = range(rng, 8.5, 10.5);
+        const s = addFloor(0, y, range(rng, 6.2, 7.0), dep, z, floorKind);
+        decorateSides(s, 1);
+        addCratePattern(s, 1);
+        addEnemy(s, 0.55);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'launch') {
+        const chains = P[0] || 1;
+        for (let c = 0; c < chains; c++) {
+          const last = c === chains - 1;
+          const runwayDep = c === 0 ? 8 : 4.2;
+          const runway = addFloor(0, y, 5.2, runwayDep, z, floorKind);
+          decorateSides(runway, 1);
+          const padZ = c === 0 ? z + 6 : z + runwayDep - 2.1;
+          const pad = art.makeBooster();
+          pad.position.set(0, y + 0.025, padZ);
+          d.group.add(pad);
+          d.pads.push({ z: padZ, y, mesh: pad });
+          addFruitArc(0, y + 1, y + 4.3, padZ, padZ + 8, 7);
+          const ring = art.makeHoop();
+          ring.position.set(0, y + 4.4, padZ + 4.4);
+          d.group.add(ring);
+          if (!last) maybeToken(0, y + 4.2, padZ + 5.0);
+          const landZ = padZ + 7;
+          const landDep = last ? range(rng, 9, 10.5) : 6.4;
+          const s = addFloor(0, y, last ? range(rng, 5.6, 6.4) : 4.8, landDep, landZ, floorKind);
+          decorateSides(s, last ? 1 : 0);
+          if (last) {
+            addFruitLine(s, 0, 0.4, 4);
+            addCratePattern(s, 1);
+            addEnemy(s, 0.55);
+            z = landZ + landDep;
+            maybeCheckpoint(s);
+          } else {
+            z = landZ;
+          }
+        }
+
+      } else if (t === 'cargo') {
+        const dep = P[0] || 15;
+        const s = addFloor(0, y, 7.2, dep, z, floorKind);
+        decorateSides(s, 1);
+        // Crate wall with a TNT core: shoot it, spin it, or blast it.
+        const rx = [-1.84, -0.92, 0, 0.92, 1.84];
+        rx.forEach((cx, i) => placeCrate(i === 2 ? 'tnt' : 'basic', cx, y, z + 4.6));
+        placeCrate('fruit', -0.92, y, z + 4.6, 1);
+        placeCrate('mystery', 0.92, y, z + 4.6, 1);
+        // Second cluster further in
+        for (let i = -1; i <= 1; i++) {
+          placeCrate(i === 0 ? 'fruit' : randomType(['bounce', 'aku']), i * 1.25, y, z + 9.6);
+        }
+        placeCrate('bounce', 2.35, y, z + 11.4);
+        placeCrate('basic', 2.35, y, z + 11.4, 1);
+        addEnemyAt(pick(rng, def.enemies), 0, y, z + 13, s);
+        addFruitLine(s, -2.6, 0.12, 4);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'fork') {
+        const dep = 13.5;
+        const w = 7.6;
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 1);
+        addEnemy(s, 0.35); addEnemy(s, 0.78);
+        addCratePattern(s, 0.85);
+        // High route: two narrow ledges above the right lane (fall = safe low lane).
+        const hx = 2.35;
+        const ledgeY = y + 1.55;
+        for (let i = 0; i < 2; i++) {
+          const lz = z + 1.0 + i * 6.3;
+          const ledge = addFloor(hx, ledgeY, 3.0, 4.0, lz, floorKind);
+          addFruitLine(ledge, hx, 0.3, 3);
+          placeCrate(i === 0 ? 'mystery' : 'fruit', hx, ledgeY, lz + 2.7);
+          if (i === 0) maybeToken(hx, ledgeY + 2.85, lz + 2.0);
+        }
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'vent') {
+        const n = P[0] || 3;
+        const dep = range(rng, 12, 15);
+        const w = range(rng, 6.4, 7.3);
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 1);
+        for (let i = 0; i < n; i++) {
+          const row = Math.floor(i / 2);
+          const col = i % 2;
+          const lanes = Math.min(n, 2);
+          let vx = lanes === 1 ? 0 : (col ? 1 : -1) * (w * 0.24);
+          if (n > 2 && row > 0) vx = -vx;
+          const vz = z + 3.2 + (dep - 6.2) * (i / Math.max(1, n - 1));
+          addVent(clamp(vx, -w / 2 + 1, w / 2 - 1), y, vz, 2.2 + (i % 2) * 0.5, rng());
+        }
+        if (n <= 2) addCratePattern(s, 0.85);
+        addEnemy(s, 0.42);
+        addFruitLine(s, 0, 0.7, 3);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'crusher') {
+        const n = P[0] || 2;
+        const dep = range(rng, 12, 15);
+        const w = range(rng, 6.8, 7.6);
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 1);
+        for (let i = 0; i < n; i++) {
+          const cx = n === 1 ? 0 : (i - (n - 1) / 2) * Math.min(2.0, (w - 2.4) / n);
+          const cz = z + 3.4 + i * ((dep - 6.6) / Math.max(1, n - 1));
+          addCrusher(cx, y, cz, 1.85 + (i % 2) * 0.4, rng());
+        }
+        if (rng() < 0.8) addCratePattern(s, 0.8);
+        addEnemy(s, 0.3);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'turret') {
+        const n = P[0] || 1;
+        const dep = range(rng, 12, 15);
+        const w = range(rng, 7.0, 8.0);
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 1);
+        for (let i = 0; i < n; i++) {
+          const side = i % 2 ? -1 : 1;
+          addEnemyAt('turret', side * (w / 2 - 1.2), y, z + 4.2 + i * 4.4, s);
+        }
+        addCratePattern(s, 1);
+        addFruitLine(s, 0, 0.45, 4);
+        if (n === 1) addEnemy(s, 0.7);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'chase') {
+        const dep = P[0] || 16;
+        const w = range(rng, 7.0, 8.0);
+        const s = addFloor(0, y, w, dep, z, floorKind);
         decorateSides(s, 1);
         addCratePattern(s, 1);
         addEnemy(s, 0.58);
-        z += dep;
-        maybeCheckpoint(s);
-      } else if (type === 'tunnel') {
-        const w = range(rng, 5.2, 5.8);
-        const dep = range(rng, 11, 13.5);
-        const s = addFloor(0, y, w, dep, z, T.accent === 'stone' && T.ground !== 'metal' ? 'stone' : T.ground);
-        const archStyle = (T.ground === 'metal' || T.ground === 'plate' || T.ground === 'lab') ? 'metal' : 'stone';
-        for (let az = z + 2.4; az < z + dep - 1; az += 3.6) addArch(s, az, archStyle);
+        if (rng() < 0.6) addCratePattern(s, 0.65);
+        d.chaseZones.push({ z0: z + 1, z1: z + dep - 1 });
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'bounce') {
+        const dep = range(rng, 12, 14);
+        const w = 7.0;
+        const s = addFloor(0, y, w, dep, z, floorKind);
         decorateSides(s, 1);
-        addCratePattern(s, 1.1);
-        addFruitLine(s, 0, 0.68, 3);
-        addEnemy(s, 0.58);
-        z += dep;
-        maybeCheckpoint(s);
+        addFruitLine(s, 0, 0.25, 4);
+        placeCrate('bounce', 0, y, z + 4.0);
+        const high = addFloor(0, y + 3.1, 4.2, 4.2, z + 4.4, floorKind);
+        placeCrate('mystery', -0.9, high.top, z + 6.6);
+        placeCrate('fruit', 0.9, high.top, z + 6.6);
+        addFruitLine(high, 0, 0.2, 4);
+        maybeToken(0, high.top + 2.85, z + 6.6);
+        addEnemy(s, 0.66);
+        addCratePattern(s, 0.7);
+        z += dep; maybeCheckpoint(s);
+
+      } else if (t === 'finale') {
+        const dep = 14;
+        const w = 7.3;
+        const s = addFloor(0, y, w, dep, z, floorKind);
+        decorateSides(s, 2);
+        addVent(-1.9, y, z + 4.4, 2.3, rng());
+        addCrusher(1.7, y, z + 7.6, 1.95, rng());
+        placeCrate('basic', -1.0, y, z + 10.6);
+        placeCrate('fruit', 0, y, z + 10.6);
+        placeCrate('basic', 1.0, y, z + 10.6);
+        addEnemy(s, 0.55);
+        addFruitLine(s, 2.5, 0.2, 3);
+        z += dep; maybeCheckpoint(s);
+
       } else {
-        // fallback run
-        const s = addFloor(0, y, 6.4, 10, z, T.ground);
+        // Unknown token: safe runway fallback.
+        const s = addFloor(0, y, 6.4, 10, z, floorKind);
         decorateSides(s, 1);
         addCratePattern(s, 1);
-        z += 10;
-        maybeCheckpoint(s);
+        z += 10; maybeCheckpoint(s);
       }
     }
 
-    // finish pad + portal
+    // Guarantee three hidden courier tokens per course, reachable with the jet jump.
+    if (d.tokens.length < 3) {
+      const spots = d.surfaces
+        .filter((s) => !s.decorIsland && s.zStart > 14 && s.width >= 4.4 && s.depth >= 6 && s.solid !== false)
+        .sort((a, b) => a.zStart - b.zStart);
+      for (let i = 0; i < spots.length && d.tokens.length < 3; i++) {
+        const s = spots[Math.floor((i * (spots.length - 1)) / Math.max(1, Math.min(spots.length, 3) - 1 || 1))];
+        if (!s) break;
+        maybeToken(s.cx, s.top + 3.0, s.zStart + s.depth * 0.5);
+      }
+    }
+
+    // Finish pad + portal
     const endDep = 14;
-    const end = addFloor(0, y, 8.0, endDep, z, T.ground);
+    const end = addFloor(0, y, 8.2, endDep, z, floorKind);
     decorateSides(end, 2);
     addFruitLine(end, 0, 0.35, 4);
     const portal = art.makePortal();
@@ -495,13 +780,13 @@ export function buildLevel(def, art) {
     d.goalZ = goalZ;
     d.length = goalZ;
     d.endSurface = end;
-
+    // Par time: generous for collected play, tight enough that replays matter.
+    d.parTime = Math.round(8 + d.length / 6.4 + def.route.length * 0.35);
   }
 
   function buildBossArena() {
     const arena = addFloor(0, 0, 19, 25, -4, T.ground);
     arena.zStart = -4; arena.zEnd = 21; arena.minZ = -4; arena.maxZ = 21;
-    // decorative edge ring
     decorateSides(arena, 2);
     const decorKinds = T.decor;
     for (let zz = 1; zz < 21; zz += 4.5) {
@@ -514,6 +799,11 @@ export function buildLevel(def, art) {
         const base = art.makePlatform(side * 8.6, 0.02, 1.6, 1.6, zz, T.trim === 'wood' ? 'wood' : 'stone', { trim: false, thick: 0.8 });
         d.group.add(base);
       }
+    }
+    // Raised side stages: cover and a vantage point to dodge boss patterns.
+    for (const side of [-1, 1]) {
+      addFloor(side * 6.4, 1.05, 3.2, 4.4, 1.5, T.ground);
+      addFloor(side * 6.4, 1.05, 3.2, 4.4, 12.5, T.ground);
     }
     d.spawn = { x: 0, y: 0.02, z: 3.2 };
     d.length = 19;
@@ -553,6 +843,24 @@ export function updateMovers(d, dt, player) {
       continue;
     }
     m.phase += dt * m.speed * Math.PI;
+    if (m.axis === 'blink') {
+      const cycle = (((m.phase + m.blinkPhase) / (Math.PI * 2)) % 1 + 1) % 1;
+      const on = cycle < 0.74;
+      if (on !== m.solid) {
+        m.solid = on;
+        m.mesh.visible = on;
+      }
+      if (m.ghost) m.ghost.material.opacity = on ? 0.34 : 0.16 + Math.abs(Math.sin(m.phase * 4)) * 0.14;
+      continue;
+    }
+    if (m.axis === 'y') {
+      const ny = m.baseY + Math.sin(m.phase) * m.amp;
+      const dy = ny - m.top;
+      m.top = ny;
+      m.mesh.position.y += dy;
+      if (player && player.ground === m) player.y += dy;
+      continue;
+    }
     const nx = m.baseX + Math.sin(m.phase) * m.amp;
     const dx = nx - m.prevX;
     m.prevX = nx;
@@ -568,6 +876,7 @@ export function findSupport(d, x, z, feetY, margin = 0.28) {
   // Returns the highest surface that is at or below feetY + step height.
   let best = null;
   for (const s of d.surfaces) {
+    if (s.solid === false) continue;
     if (x + margin < s.minX || x - margin > s.maxX || z + margin < s.minZ || z - margin > s.maxZ) continue;
     if (s.top <= feetY + 0.48 && (!best || s.top > best.top)) best = s;
   }
@@ -578,6 +887,7 @@ export function findGroundAt(d, x, z, prevY, newY) {
   // Find a surface crossed while falling from prevY to newY.
   let best = null;
   for (const s of d.surfaces) {
+    if (s.solid === false) continue;
     if (x + 0.26 < s.minX || x - 0.26 > s.maxX || z + 0.26 < s.minZ || z - 0.26 > s.maxZ) continue;
     if (prevY >= s.top - 0.08 && newY <= s.top + 0.02 && (!best || s.top > best.top)) best = s;
   }
@@ -613,15 +923,13 @@ export function resolveCrateBlocking(d, player) {
         player.x += (dx / dist) * push;
         player.z += (dz / dist) * push;
       } else {
-        // Resolve a deep overlap toward the nearest free face of the row.
-        // Pushing sideways into a neighboring crate would otherwise trap the pilot.
         const gap = c.half + r + .001;
-        const faces = [[c.x-gap,player.z],[c.x+gap,player.z],[player.x,c.z-gap],[player.x,c.z+gap]];
-        const distance = ([x,z]) => Math.hypot(x-player.x,z-player.z);
-        const free = faces.sort((a,b) => distance(a)-distance(b)).find(([x,z]) =>
-          !d.crates.some(other => other.alive && player.y < other.top-.12 && player.y+1.45 >= other.bottom &&
-            Math.abs(other.x-x) < other.half+r && Math.abs(other.z-z) < other.half+r));
-        [player.x,player.z] = free || faces[0];
+        const faces = [[c.x - gap, player.z], [c.x + gap, player.z], [player.x, c.z - gap], [player.x, c.z + gap]];
+        const distance = ([x, z]) => Math.hypot(x - player.x, z - player.z);
+        const free = faces.sort((a, b) => distance(a) - distance(b)).find(([x, z]) =>
+          !d.crates.some(other => other.alive && player.y < other.top - .12 && player.y + 1.45 >= other.bottom &&
+            Math.abs(other.x - x) < other.half + r && Math.abs(other.z - z) < other.half + r));
+        [player.x, player.z] = free || faces[0];
       }
     }
   }

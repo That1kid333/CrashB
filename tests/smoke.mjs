@@ -76,7 +76,13 @@ try {
           id, name: d.def.name, boss: !!d.boss, goal: !!d.goal,
           surfaces: d.surfaces.length, crates: d.totalCrates, fruits: d.fruits.length,
           checkpoints: d.checkpoints.length,
-          ok: d.boss ? (d.boss.hp > 0 && d.boss.mesh) : (!!d.goal && d.surfaces.length >= 10 && d.totalCrates > 0 && d.fruits.length > 0),
+          tokens: d.tokens.length, par: d.parTime,
+          vents: d.vents.length, crushers: d.crushers.length, chaseZones: d.chaseZones.length,
+          sections: d.def.route ? d.def.route.length : 0,
+          ok: d.boss
+            ? (d.boss.hp > 0 && d.boss.mesh)
+            : (!!d.goal && d.surfaces.length >= 10 && d.totalCrates > 0 && d.fruits.length > 0
+              && d.tokens.length === 3 && d.parTime >= 20 && d.parTime <= 90 && d.checkpoints.length >= 2 && d.def.route.length >= 6),
         };
       } catch (e) { row = { id, ok: false, error: e.message }; }
       out.push(row);
@@ -88,6 +94,14 @@ try {
   check('4 boss stages', structural.filter((r) => r.boss).length === 4);
   check('24 platforming stages', structural.filter((r) => !r.boss).length === 24);
   check('stage names unique', new Set(structural.map((r) => r.name)).size === 28);
+  check('every course has 3 courier tokens and every stage a par time',
+    structural.filter((r) => !r.boss).every((r) => r.tokens === 3 && r.par >= 20 && r.par <= 90) && structural.every((r) => r.par >= 20 && r.par <= 90),
+    JSON.stringify(structural.filter((r) => (!r.boss && r.tokens !== 3) || r.par < 20 || r.par > 90)));
+  check('stage hazards are spread across the campaign',
+    structural.filter((r) => r.vents > 0).length >= 6 &&
+    structural.filter((r) => r.crushers > 0).length >= 6 &&
+    structural.filter((r) => r.chaseZones > 0).length >= 6,
+    JSON.stringify(structural.map((r) => [r.id, r.vents, r.crushers, r.chaseZones])));
 
   // modals
   await page.click('#btnHow'); await page.waitForTimeout(120);
@@ -291,6 +305,19 @@ try {
   await guest.waitForTimeout(120);
   const coopFruit = await Promise.all([host, guest].map((pg) => pg.evaluate(() => window.__bolt.game.player.fruit)));
   check('fruit pickup syncs to both phones', coopFruit[0] > crateState[0].fruit && coopFruit[1] > crateState[1].fruit, JSON.stringify({ crateState, coopFruit }));
+
+  // courier token pickup sync
+  const coopTokIdx = await host.evaluate(() => {
+    const g = window.__bolt.game, tk = g.d.tokens.find((t) => !t.taken), p = g.player;
+    g.hazards = [];
+    p.x = tk.x; p.y = tk.y - 0.9; p.z = tk.z; p.vx = 0; p.vz = 0; p.vy = 0; p.grounded = false; p.invuln = 8; p.dead = false;
+    g.setStick(0, 0);
+    return tk.index;
+  });
+  await guest.waitForFunction((i) => window.__bolt.game.d.tokens[i].taken, coopTokIdx, { timeout: 5000 });
+  await host.waitForTimeout(120);
+  const coopTok = await Promise.all([host, guest].map((pg) => pg.evaluate(() => window.__bolt.game.player.tokens)));
+  check('courier token pickup syncs to both phones', coopTok[0] >= 1 && coopTok[1] >= 1, JSON.stringify({ coopTok }));
 
   // host reaches portal; both complete
   await host.evaluate(() => {

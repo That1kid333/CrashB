@@ -132,6 +132,80 @@ const minYs=[];
 for(let i=0;i<9;i++){ await page.waitForTimeout(100); minYs.push(await page.evaluate(()=>window.__bolt.game.player.y)); }
 ck('victory hop stays on raised goal platform', goalInfo && Math.min(...minYs) >= goalInfo.goalY - 0.15, JSON.stringify({goalInfo,minYs}));
 
+// 6b. dive slam, courier tokens and relic grading
+await page.evaluate(()=>{ const g=window.__bolt.game; g.loadLevel(1,{lives:4}); });
+await page.waitForFunction(()=>window.__bolt.game.state==='playing');
+const diveIdx = await page.evaluate(()=>{
+  const g=window.__bolt.game, p=g.player, d=g.d;
+  d.enemies.forEach(e=>{e.alive=false;e.mesh.visible=false;});
+  const idx=d.crates.findIndex(c=>c.alive && c.type!=='tnt');
+  const c=d.crates[idx];
+  g.clearHazards();
+  p.x=c.x; p.z=c.z; p.y=c.top+2.4; p.vx=0;p.vz=0;p.vy=-1;p.grounded=false;p.invuln=9;p.dead=false;p.spinCooldown=0;p.dive=false;
+  p.respawn={x:c.x,y:c.top,z:c.z};
+  g.setStick(0,0);
+  g.pressSpin();
+  return idx;
+});
+await page.waitForFunction((i)=>!window.__bolt.game.d.crates[i].alive, diveIdx, {timeout:4000});
+const diveOk = await page.evaluate(()=>{ const g=window.__bolt.game; return {crateDead:true, diveCleared:g.player.dive===false, spinUsedByDive:g.player.spinCooldown>=0}; });
+ck('air dive slam shatters crates on landing', diveOk.crateDead && diveOk.diveCleared, JSON.stringify(diveOk));
+
+await page.evaluate(()=>{ const g=window.__bolt.game; g.loadLevel(1,{lives:4}); });
+await page.waitForFunction(()=>window.__bolt.game.state==='playing');
+const tokInfo = await page.evaluate(()=>{
+  const g=window.__bolt.game, p=g.player, tk=g.d.tokens[0];
+  g.d.enemies.forEach(e=>{e.alive=false;e.mesh.visible=false;});
+  g.clearHazards();
+  p.x=tk.x; p.y=tk.y-0.9; p.z=tk.z; p.vx=0;p.vz=0;p.vy=0;p.grounded=false;p.dead=false;p.invuln=9;
+  g.setStick(0,0);
+  return {count:g.d.tokens.length, idx:tk.index};
+});
+await page.waitForFunction((i)=>window.__bolt.game.d.tokens[i].taken, tokInfo.idx, {timeout:4000});
+const tokRes = await page.evaluate(()=>{ const g=window.__bolt.game; return {tokens:g.player.tokens, taken:g.d.tokens[0].taken, visible:g.d.tokens[0].mesh.visible}; });
+ck('courier token pickup counts, hides and grants fruit', tokRes.tokens>=1 && tokRes.taken && !tokRes.visible, JSON.stringify(tokRes));
+ck('course exposes 3 courier tokens', tokInfo.count===3, JSON.stringify(tokInfo));
+
+const relicRes = await page.evaluate(()=>{
+  const g=window.__bolt.game, orig=g.cb.onComplete, out=[];
+  g.cb.onComplete=(r)=>{ out.push({time:r.time, par:r.par, relic:r.relic, tokens:r.tokens, totalTokens:r.totalTokens}); };
+  for(const mult of [0.9, 1.1, 1.3, 3]){
+    g.loadLevel(1,{lives:4});
+    g.elapsed=g.d.parTime*mult;
+    g.completeLevel();
+  }
+  g.cb.onComplete=orig;
+  window.__bolt.showTitle();
+  return out;
+});
+ck('relics grade gold/silver/bronze/none by par time', JSON.stringify(relicRes.map(r=>r.relic))===JSON.stringify(['gold','silver','bronze',null]), JSON.stringify(relicRes));
+ck('completion reports par and token totals', relicRes.every(r=>r.par>=20 && r.totalTokens===3), JSON.stringify(relicRes));
+
+// 6c. stage hazards: steam vents and piston crushers damage the player
+await page.evaluate(()=>{ const g=window.__bolt.game; g.loadLevel(13,{lives:4}); });
+await page.waitForFunction(()=>window.__bolt.game.state==='playing');
+const ventInfo = await page.evaluate(()=>{
+  const g=window.__bolt.game, p=g.player, d=g.d, v=d.vents[0];
+  d.enemies.forEach(e=>{e.alive=false;e.mesh.visible=false;});
+  g.clearHazards();
+  p.x=v.x; p.z=v.z; p.y=v.y; p.vx=0;p.vz=0;p.vy=0;p.grounded=true;p.dead=false;p.masks=1;p.invuln=0;p.respawn={x:v.x,y:v.y,z:v.z};
+  g.setStick(0,0);
+  g.elapsed=((0.05 - v.phase)%1+1)%1 * v.period;
+  g.updateStageHazards(0.016);
+  return {masks:p.masks, invuln:p.invuln, active:v.active};
+});
+ck('active steam vent damages the player', ventInfo.active && ventInfo.masks===0 && ventInfo.invuln>0, JSON.stringify(ventInfo));
+const crushInfo = await page.evaluate(()=>{
+  const g=window.__bolt.game, p=g.player, d=g.d, c=d.crushers[0];
+  g.clearHazards();
+  p.x=c.x; p.z=c.z; p.y=c.y; p.vx=0;p.vz=0;p.vy=0;p.grounded=true;p.dead=false;p.masks=1;p.invuln=0;p.respawn={x:c.x,y:c.y,z:c.z};
+  g.setStick(0,0);
+  g.elapsed=((0.65 - c.phase)%1+1)%1 * c.period;
+  g.updateStageHazards(0.016);
+  return {masks:p.masks, invuln:p.invuln, down:c.down};
+});
+ck('dropped piston crusher damages the player', crushInfo.down && crushInfo.masks===0 && crushInfo.invuln>0, JSON.stringify(crushInfo));
+
 // 7. lives carry across single-player Next Stage
 await page.evaluate(()=>{ window.__bolt.showTitle(); window.__bolt.game.loadLevel(1,{lives:4}); });
 await page.waitForFunction(()=>window.__bolt.game.state==='playing');

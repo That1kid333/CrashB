@@ -126,7 +126,7 @@ export class Game {
       masks: 0, lives: 4, fruit: 0, nextLifeAt: 100, cratesBroken: 0, deaths: 0,
       respawn: { x: 0, y: 0.02, z: 3 },
       shot:0, window:0, chain:0, bestChain:0, rush:0, flight:0, jet:true,
-      jumpHeldPrev: false, airborne: false,
+      jumpHeldPrev: false, airborne: false, dive: false, tokens: 0,
     };
   }
 
@@ -469,6 +469,7 @@ export class Game {
       fruit: p.fruit, lives: p.lives, masks: p.masks,
       crates: p.cratesBroken, totalCrates: d.totalCrates,
       chain: p.window > 0 ? p.chain : 0, rush: p.rush,
+      tokens: p.tokens, totalTokens: d.tokens ? d.tokens.length : 0,
       time: this.elapsed, progress: clamp(p.z / d.length, 0, 1),
     };
   }
@@ -694,7 +695,7 @@ export class Game {
       case 'enemy': {
         const e = d.enemies[msg.id];
         if (e && e.alive) {
-          const colors = { crab: 0xe0452a, lizard: 0x4abf46, plant: 0xe0422a, snake: 0x7ac943, hog: 0x9c5b33, drone: 0x8a97a8 };
+          const colors = { crab: 0xe0452a, lizard: 0x4abf46, plant: 0xe0422a, snake: 0x7ac943, hog: 0x9c5b33, drone: 0x8a97a8, turret: 0x67f7ff };
           this.chainHit();
           e.alive = false;
           e.mesh.visible = false;
@@ -714,6 +715,10 @@ export class Game {
           this.sfx('fruit');
           this.cb.onHud?.(this.hudState());
         }
+        break;
+      }
+      case 'token': {
+        if (d.tokens && d.tokens[msg.id] && !d.tokens[msg.id].taken) this.collectToken(msg.id);
         break;
       }
       case 'finish': {
@@ -854,6 +859,93 @@ export class Game {
     this.sfx('mask');
   }
 
+  collectToken(idx) {
+    const d = this.d;
+    const tk = d?.tokens?.[idx];
+    if (!tk || tk.taken) return;
+    tk.taken = true;
+    if (tk.mesh) tk.mesh.visible = false;
+    const p = this.player;
+    p.tokens++;
+    this.addFruit(2);
+    this.sfx('life');
+    this.toast(`COURIER TOKEN ${p.tokens}/${d.tokens.length}`);
+    this.spawnParticles(tk.x, tk.y, tk.z, 0x66f6ff, 12, 5, 1.0, 8);
+    this.cb.onHud?.(this.hudState());
+  }
+
+  landDive() {
+    const p = this.player;
+    if (!p.dive) return;
+    p.dive = false;
+    const y = p.y;
+    p.spinCooldown = Math.max(p.spinCooldown, 0.18);
+    this.shake = Math.max(this.shake, 0.45);
+    this.sfx('boom');
+    this.spawnParticles(p.x, y + 0.2, p.z, 0x66f6ff, 16, 7, 1.1, 14);
+    this.spawnParticles(p.x, y + 0.2, p.z, 0xffd24a, 10, 5, 0.9, 12);
+    for (const c of this.d.crates) {
+      if (!c.alive) continue;
+      const dist = Math.hypot(c.x - p.x, c.z - p.z);
+      if (dist < 2.7 && Math.abs(c.y - (y + 0.65)) < 1.9) {
+        if (c.type === 'tnt') this.triggerTnt(c);
+        else this.breakCrate(c, 'dive');
+      }
+    }
+    for (const e of this.d.enemies) {
+      if (!e.alive) continue;
+      if (Math.hypot(e.x - p.x, e.z - p.z) < 2.9 && Math.abs(e.y - y) < 2.4) this.killEnemy(e, 'dive');
+    }
+    p.vy = 7.0;
+    p.grounded = false;
+    p.ground = null;
+  }
+
+  // ── Stage hazards: steam vents and piston crushers ──
+  updateStageHazards(dt) {
+    const d = this.d;
+    if (!d) return;
+    const p = this.player;
+    const t = this.elapsed;
+    for (const v of d.vents || []) {
+      const cyc = (((t / v.period) + v.phase) % 1 + 1) % 1;
+      const warn = cyc > 0.72 && cyc < 0.86;
+      const active = cyc >= 0.86 || cyc < 0.22;
+      v.active = active;
+      v.warn = warn;
+      v.jet.visible = active;
+      if (active) {
+        const s = 0.85 + Math.sin(t * 30 + v.phase * 9) * 0.16;
+        v.jet.scale.set(s, 1, s);
+      }
+      if (v.cap) v.cap.scale.setScalar(active ? 1.35 : warn ? 1.1 + Math.abs(Math.sin(t * 16)) * 0.25 : 1);
+      if (active && !p.dead && !this.finishPending) {
+        if (Math.hypot(p.x - v.x, p.z - v.z) < v.radius + 0.3 && p.y > v.y - 0.4 && p.y < v.y + 1.2) {
+          this.damagePlayer(v.x, v.z);
+        }
+      }
+    }
+    for (const c of d.crushers || []) {
+      const cyc = (((t / c.period) + c.phase) % 1 + 1) % 1;
+      let offset = 0;
+      let down = false;
+      const warn = cyc >= 0.46 && cyc < 0.56;
+      if (cyc >= 0.56 && cyc < 0.78) down = true;
+      if (cyc >= 0.56 && cyc < 0.6) offset = -2.72;
+      else if (cyc >= 0.6 && cyc < 0.78) offset = -2.72;
+      else if (cyc >= 0.78) offset = -2.72 * (1 - (cyc - 0.78) / 0.22);
+      c.down = down;
+      c.warn = warn;
+      c.head.position.y = c.topY + offset;
+      c.mark.scale.setScalar(warn ? 1.06 + Math.abs(Math.sin(t * 22)) * 0.1 : down ? 1.12 : 1);
+      if (down && !p.dead && !this.finishPending) {
+        if (Math.abs(p.x - c.x) < c.half + 0.3 && Math.abs(p.z - c.z) < c.half + 0.3 && p.y < c.y + 1.25 && p.y + 1.3 > c.y) {
+          this.damagePlayer(c.x, c.z);
+        }
+      }
+    }
+  }
+
   damagePlayer(srcX, srcZ) {
     const p = this.player;
     if (p.dead || p.invuln > 0 || this.state !== 'playing' || this.finishPending) return;
@@ -902,6 +994,7 @@ export class Game {
     p.anim = 0; p.airborne = false;
     p.flight = p.rush = p.chain = p.window = 0;
     p.jet = true;
+    p.dive = false;
     this.input.jumpBuf = 0;
     this.input.spinBuf = 0;
     this.clearHazards();
@@ -1026,7 +1119,7 @@ export class Game {
     e.mesh.visible = false;
     if (this.coop && !this.applyingRemote) this.sendNet({ t: 'enemy', id: eIdx });
     const p = this.player;
-    const colors = { crab: 0xe0452a, lizard: 0x4abf46, plant: 0xe0422a, snake: 0x7ac943, hog: 0x9c5b33, drone: 0x8a97a8 };
+    const colors = { crab: 0xe0452a, lizard: 0x4abf46, plant: 0xe0422a, snake: 0x7ac943, hog: 0x9c5b33, drone: 0x8a97a8, turret: 0x67f7ff };
     this.spawnParticles(e.x, e.y + 0.5, e.z, colors[e.type] || 0xffffff, 10, 5, 1.0, 14);
     this.sfx(cause === 'stomp' ? 'stomp' : 'hit');
     this.addFruit(1);
@@ -1043,7 +1136,25 @@ export class Game {
     for (const e of d.enemies) {
       if (!e.alive) continue;
       e.phase += dt * (e.type === 'crab' ? 1.7 : e.type === 'lizard' ? 1.5 : e.type === 'drone' ? 2.3 : 1.2);
-      if (e.type === 'crab') {
+      if (e.type === 'turret') {
+        const tdx = p.x - e.x, tdz = p.z - e.z;
+        e.mesh.rotation.y = Math.atan2(tdx, tdz);
+        e.mesh.position.set(e.x, e.floorY, e.z);
+        if (!p.dead && !this.finishPending && Math.abs(tdx) < 15 && Math.abs(tdz) < 15) {
+          e.fireTimer -= dt;
+          if (e.fireTimer <= 0) {
+            e.fireTimer = 2.15;
+            const len = Math.hypot(tdx, tdz) || 1;
+            const speed = 6.4;
+            this.spawnOrb(e.x, e.floorY + 1.05, e.z, (tdx / len) * speed, (tdz / len) * speed, { color: 0x67f7ff, radius: 0.28, life: 2.9 });
+            if (e.mesh.userData.body) e.mesh.userData.body.scale.setScalar(1.15);
+          }
+        }
+        if (e.mesh.userData.body) {
+          const s = e.mesh.userData.body.scale.x;
+          if (s > 1) e.mesh.userData.body.scale.setScalar(Math.max(1, s - dt * 0.5));
+        }
+      } else if (e.type === 'crab') {
         const amp = Math.min(1.4, e.bounds.halfW * 0.7);
         e.x = e.homeX + Math.sin(e.phase) * amp;
         e.mesh.position.set(e.x, e.floorY + Math.abs(Math.sin(e.phase * 2)) * 0.04, e.z);
@@ -1198,22 +1309,30 @@ export class Game {
     const d = this.d;
     const alive = [];
 
-    // natural rolling boulders
-    if (!d.boss && this.def.boulders && !p.dead && !this.finishPending) {
-      this.rockTimer -= dt;
-      if (this.rockTimer <= 0 && p.z < d.goalZ - 8) {
-        this.rockTimer = 2.15 + Math.random() * 1.05;
-        const spawnZ = p.z + 18 + Math.random() * 4;
-        // find the path surface under the spawn point so boulders stay on the track
-        let path = null;
-        for (const s of d.surfaces) {
-          if (s.decorIsland || Math.abs(s.cx) > 2.2) continue;
-          if (spawnZ >= s.minZ - 2.5 && spawnZ <= s.maxZ + 2.5 && (!path || s.top > path.top)) path = s;
+    // natural rolling boulders + chase sections
+    if (!d.boss && (this.def.boulders || (d.chaseZones && d.chaseZones.length)) && !p.dead && !this.finishPending) {
+      const inZone = (d.chaseZones || []).some((zn) => p.z >= zn.z0 && p.z <= zn.z1);
+      if (this.def.boulders || inZone) {
+        this.rockTimer -= dt;
+        if (this.rockTimer <= 0 && p.z < d.goalZ - 8) {
+          this.rockTimer = inZone ? 0.78 + Math.random() * 0.34 : 2.8 + Math.random() * 1.4;
+          const spawnZ = p.z + 18 + Math.random() * 4;
+          // find the path surface under the spawn point so boulders stay on the track
+          let path = null;
+          for (const s of d.surfaces) {
+            if (s.decorIsland || Math.abs(s.cx) > 2.4 || s.solid === false) continue;
+            if (s.depth < 6 || s.width < 3.0) continue;
+            if (spawnZ >= s.minZ - 0.5 && spawnZ <= s.maxZ + 0.5 && (!path || s.top > path.top)) path = s;
+          }
+          if (path) {
+            const half = Math.max(0.25, path.width / 2 - 0.85);
+            const lane = [-1.3, 0, 1.3][Math.floor(Math.random() * 3)] * (half < 1.3 ? half / 1.3 : 1);
+            const x = clamp(lerp(p.x, lane, 0.6), -half, half);
+            this.spawnRock(x, spawnZ, { speed: 7.2 + Math.min(1.8, this.def.id * 0.03), y: path.top });
+          }
         }
-        const half = path ? Math.max(0.25, path.width / 2 - 0.85) : 1.1;
-        const lane = [-1.3, 0, 1.3][Math.floor(Math.random() * 3)] * (half < 1.3 ? half / 1.3 : 1);
-        const x = clamp(lerp(p.x, lane, 0.6), -half, half);
-        this.spawnRock(x, spawnZ, { speed: 7.2 + Math.min(1.6, this.def.id * 0.03), y: path ? path.top : undefined });
+      } else {
+        this.rockTimer = Math.min(this.rockTimer, 0.4);
       }
     }
 
@@ -1278,7 +1397,7 @@ export class Game {
             h.life = 0;
           }
         }
-        if (h.life > 0 && Math.abs(h.x) < 12 && h.z > -5 && h.z < 23) alive.push(h);
+        if (h.life > 0 && Math.abs(h.x - p.x) < 26 && Math.abs(h.z - p.z) < 30) alive.push(h);
         else { h.mesh.parent?.remove(h.mesh); h.geo?.dispose?.(); }
       } else if (h.type === 'beaker') {
         h.t += dt / h.flight;
@@ -1360,13 +1479,21 @@ export class Game {
       if (phase >= 1) {
         spawns.push({ fn: 'shock', args: { x: 0, z: 9.5, opts: { speed: 7.0 + phase * 0.7, maxRadius: 14, startRadius: 1.2, delay: 0.38, color: 0xff9a3c } } });
       }
+      if (phase >= 2) {
+        const dx = target.x - b.x, dz = target.z - b.z;
+        const ang = Math.atan2(dx, dz);
+        for (const off of [-0.32, 0.32]) {
+          const speed = 6.8;
+          spawns.push({ fn: 'rock', args: { x: b.x, z: b.z - 0.8, opts: { vx: Math.sin(ang + off) * speed, vz: Math.cos(ang + off) * speed, y: 0, life: 5.2, fromBoss: true } } });
+        }
+      }
       this.spawnParticles(0, 0.5, 9.5, 0xd9a26b, 12, 5, 1.4, 14);
     } else if (type === 'boulder') {
-      const n = 2 + (phase >= 2 ? 1 : 0);
+      const n = 2 + (phase >= 2 ? 2 : 0);
       const dx = target.x - b.x, dz = target.z - b.z;
       const base = Math.atan2(dx, dz);
       for (let i = 0; i < n; i++) {
-        const ang = base + (i - (n - 1) / 2) * 0.26;
+        const ang = base + (i - (n - 1) / 2) * 0.22;
         const speed = 6.6 + phase * 0.45;
         spawns.push({
           fn: 'rock',
@@ -1378,7 +1505,7 @@ export class Game {
       }
       this.sfx('spin');
     } else if (type === 'beaker') {
-      const n = 3;
+      const n = 3 + (phase >= 2 ? 2 : 0);
       const used = [];
       for (let i = 0; i < n; i++) {
         let tx = target.x, tz = target.z;
@@ -1606,11 +1733,17 @@ export class Game {
     const d = this.d;
     const isBoss = Boolean(this.def.isBoss);
     const allCrates = !isBoss && d.totalCrates > 0 && p.cratesBroken >= d.totalCrates;
+    const par = d.parTime || 60;
+    const relic = this.elapsed <= par ? 'gold' : this.elapsed <= par * 1.18 ? 'silver' : this.elapsed <= par * 1.42 ? 'bronze' : null;
     const results = {
       levelId: this.def.id,
       def: this.def,
       isBoss,
       time: this.elapsed,
+      par,
+      relic,
+      tokens: p.tokens,
+      totalTokens: d.tokens ? d.tokens.length : 0,
       fruit: p.fruit,
       crates: p.cratesBroken,
       totalCrates: d.totalCrates,
@@ -1682,22 +1815,31 @@ export class Game {
     const mag = Math.hypot(ix, iz);
     if (mag > 1) { ix /= mag; iz /= mag; }
 
-    // start spin
+    // start spin (or an air dive slam when airborne)
     if (input.spinBuf > 0) {
       input.spinBuf -= dt;
-      if (p.spinCooldown <= 0 && !p.spinActive) {
-        p.spinActive = true;
-        p.spinTime = SPIN_TIME;
-        p.spinCooldown = SPIN_COOLDOWN;
-        p.spinId++;
-        this.sfx('spin');
-        // destroy/trigger crates in range immediately
-        for (const c of d.crates) {
-          if (!c.alive) continue;
-          const dist = Math.hypot(c.x - p.x, c.z - p.z);
-          if (dist < 1.45 + 0.43 && Math.abs(c.y - (p.y + 0.9)) < 1.55) {
-            if (c.type === 'tnt') this.triggerTnt(c);
-            else this.breakCrate(c, 'spin');
+      if (p.spinCooldown <= 0 && !p.spinActive && !p.dive) {
+        if (!p.grounded && p.flight <= 0) {
+          p.dive = true;
+          p.vy = -18;
+          p.spinCooldown = 0.35;
+          input.spinBuf = 0;
+          this.sfx('spin');
+          this.spawnParticles(p.x, p.y + 0.6, p.z, 0x66f6ff, 8, 3, 0.8, 6);
+        } else {
+          p.spinActive = true;
+          p.spinTime = SPIN_TIME;
+          p.spinCooldown = SPIN_COOLDOWN;
+          p.spinId++;
+          this.sfx('spin');
+          // destroy/trigger crates in range immediately
+          for (const c of d.crates) {
+            if (!c.alive) continue;
+            const dist = Math.hypot(c.x - p.x, c.z - p.z);
+            if (dist < 1.45 + 0.43 && Math.abs(c.y - (p.y + 0.9)) < 1.55) {
+              if (c.type === 'tnt') this.triggerTnt(c);
+              else this.breakCrate(c, 'spin');
+            }
           }
         }
       }
@@ -1761,6 +1903,7 @@ export class Game {
         if (crate) {
           p.y = crate.top;
           this.handleCrateLanding(crate);
+          if (p.dive) this.landDive();
         } else {
           const surf = findGroundAt(d, p.x, p.z, prevY, newY);
           if (surf) {
@@ -1770,6 +1913,7 @@ export class Game {
             p.ground = surf;
             p.airborne = false;
             if (p.y < surf.top - 0.2) p.y = surf.top;
+            if (p.dive) this.landDive();
           } else {
             p.y = newY;
           }
@@ -1828,6 +1972,18 @@ export class Game {
       }
     }
 
+    // hidden courier tokens
+    if (d.tokens && d.tokens.length) {
+      for (const tk of d.tokens) {
+        if (tk.taken) continue;
+        const dx = p.x - tk.x, dz = p.z - tk.z;
+        if (dx * dx + dz * dz < (p.rush > 0 ? 9 : 1.05) && Math.abs((p.y + 0.95) - tk.mesh.position.y) < (p.rush > 0 ? 3 : 1.25)) {
+          if (this.coop && !this.applyingRemote) this.sendNet({ t: 'token', id: tk.index });
+          this.collectToken(tk.index);
+        }
+      }
+    }
+
     // level goal
     if (d.goal && !this.finishPending) {
       const dist = Math.hypot(p.x - d.goal.x, p.z - d.goal.z);
@@ -1866,7 +2022,14 @@ export class Game {
     const grounded = p.grounded && !p.dead;
     const running = grounded && Math.hypot(p.vx, p.vz) > 0.8;
 
-    if (p.spinActive) {
+    if (p.dive) {
+      model.rotation.y = p.yaw + this.time * 24;
+      parts.armL.rotation.z = -1.3; parts.armR.rotation.z = 1.3;
+      parts.armL.rotation.x = 0.2; parts.armR.rotation.x = 0.2;
+      parts.legL.rotation.x = -0.45; parts.legR.rotation.x = -0.45;
+      parts.body.position.y = 0;
+      parts.head.rotation.x = 0.25;
+    } else if (p.spinActive) {
       model.rotation.y = p.yaw + p.spinTime * 28;
       parts.body.rotation.y = 0;
       parts.armL.rotation.x = 0.2;
@@ -2013,6 +2176,14 @@ export class Game {
       }
       if (portal.userData.inner) portal.userData.inner.scale.setScalar(1 + Math.sin(this.time * 5) * 0.08);
     }
+    if (this.d && this.d.tokens) {
+      for (const tk of this.d.tokens) {
+        if (tk.taken) continue;
+        tk.mesh.rotation.y = this.time * 2.2 + tk.bob;
+        tk.mesh.rotation.x = Math.sin(this.time * 1.4 + tk.bob) * 0.35;
+        tk.mesh.position.y = tk.y + Math.sin(this.time * 2.6 + tk.bob) * 0.12;
+      }
+    }
   }
 
   updateCamera(dt) {
@@ -2087,6 +2258,7 @@ export class Game {
       this.updateEnemies(dt);
       this.updateBoss(dt);
       this.updateHazards(dt);
+      this.updateStageHazards(dt);
       this.updateFruitMeshes(dt);
       this.updateFlames();
 

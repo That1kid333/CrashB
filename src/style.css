@@ -342,6 +342,17 @@ body.touch-off #touchControls { display: none; }
 .gem-wrap .icon { width: 24px; height: 24px; }
 .gem-wrap.none { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.18); color: var(--muted); }
 .gem-wrap.none .icon { opacity: 0.3; filter: grayscale(0.7); }
+.relic-wrap.gold { background: rgba(255, 208, 74, 0.14); border-color: rgba(255, 208, 74, 0.7); color: #ffe08a; }
+.relic-wrap.gold .icon { color: #ffd24a; }
+.relic-wrap.silver { background: rgba(200, 220, 255, 0.12); border-color: rgba(200, 220, 255, 0.6); color: #e4efff; }
+.relic-wrap.silver .icon { color: #c8dcff; }
+.relic-wrap.bronze { background: rgba(255, 150, 90, 0.12); border-color: rgba(255, 150, 90, 0.55); color: #ffc09a; }
+.relic-wrap.bronze .icon { color: #ff9a5c; }
+.level-card .lc-meta .relic-dot { display: inline-flex; align-items: center; font-size: 9px; font-weight: 900; letter-spacing: 0.04em; }
+.level-card .lc-meta .relic-dot.gold { color: #ffd24a; }
+.level-card .lc-meta .relic-dot.silver { color: #d6e4ff; }
+.level-card .lc-meta .relic-dot.bronze { color: #ff9a5c; }
+.level-card .lc-meta .tok-dot { color: #66f6ff; font-weight: 900; }
 .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
 .stat { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 11px; padding: 7px 4px; display: flex; flex-direction: column; gap: 2px; }
 .stat small { font-size: 9px; font-weight: 900; letter-spacing: 0.1em; color: var(--muted); }

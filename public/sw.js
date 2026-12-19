@@ -1,5 +1,5 @@
 /* Boltbound service worker: app shell + hashed assets cached for offline play. */
-const CACHE = 'boltbound-v1';
+const CACHE = 'boltbound-v2';
 const SHELL = ['/cover.webp', '/sky1.webp', '/sky2.webp', '/sky3.webp', '/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
 
 async function cacheApp(cache) {

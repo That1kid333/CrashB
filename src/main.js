@@ -209,6 +209,8 @@ function renderMap() {
     let meta = '';
     if (rec && rec.best != null) meta += `<span class="lc-time">BEST ${fmtTime(rec.best)}</span>`;
     if (rec && rec.gem) meta += `<span class="gem-dot"><svg class="icon"><use href="#i-gem"/></svg>GEM</span>`;
+    if (rec && rec.relic) meta += `<span class="relic-dot ${rec.relic}">${rec.relic[0].toUpperCase()} RELIC</span>`;
+    if (rec && rec.tokens) meta += `<span class="tok-dot">◆ ${rec.tokens}/3</span>`;
     if (locked) meta = '<span>LOCKED</span>';
     if (!locked && !rec) meta = '<span>PLAY →</span>';
     card.innerHTML = `
@@ -242,11 +244,15 @@ function handleComplete(results) {
   const def = results.def;
   const daily = dailyDay !== null;
   const prev = (daily ? save.daily?.day === dailyDay && save.daily : save.levels[def.id]) || {};
+  const relicRank = { bronze: 1, silver: 2, gold: 3 };
+  const bestRelic = (relicRank[results.relic] || 0) > (relicRank[prev.relic] || 0) ? results.relic : (prev.relic || null);
   const record = {
     gem: Boolean(prev.gem || results.gem),
     best: prev.best != null ? Math.min(prev.best, results.time) : results.time,
     fruit: Math.max(prev.fruit || 0, results.fruit),
     crates: Math.max(prev.crates || 0, results.crates),
+    relic: bestRelic,
+    tokens: Math.max(prev.tokens || 0, results.tokens || 0),
   };
   if (daily) save.daily = {day:dailyDay,...record};
   else save.levels[def.id] = record;
@@ -255,7 +261,7 @@ function handleComplete(results) {
   persist();
 
   $('btnShare').textContent = 'SHARE RUN';
-  $('chainResult').textContent = 'BEST CHAIN  ' + results.bestChain + '×  ·  ' + results.deaths + ' FALLS';
+  $('chainResult').textContent = 'BEST CHAIN ' + results.bestChain + '× · ' + results.deaths + ' FALLS · TOKENS ' + (results.tokens || 0) + '/' + (results.totalTokens || 0);
   $('completeKicker').textContent = daily ? 'DAILY RUN  ·  BEST ' + record.best.toFixed(2) + 's' : results.isBoss ? 'BOSS DEFEATED' : 'STAGE CLEAR';
   $('completeTitle').textContent = def.name;
   $('statTime').textContent = results.time.toFixed(2) + 's';
@@ -272,6 +278,13 @@ function handleComplete(results) {
     $('gemLabel').textContent = results.gem
       ? 'GEM EARNED'
       : `BREAK ALL ${results.totalCrates} CRATES FOR THE GEM`;
+  }
+  const relicWrap = $('relicWrap');
+  if (relicWrap) {
+    relicWrap.className = 'gem-wrap relic-wrap' + (results.relic ? ' ' + results.relic : ' none');
+    $('relicLabel').textContent = results.relic
+      ? `${results.relic.toUpperCase()} RELIC · PAR ${fmtTime(results.par)}`
+      : `BEAT ${fmtTime(Math.ceil((results.par || 60) * 1.42))} FOR A BRONZE RELIC`;
   }
   const unlock = $('completeUnlock');
   if (save.unlocked > prevUnlocked && def.id < LEVELS.length) {
@@ -632,7 +645,7 @@ $('btnShare').addEventListener('click', async () => {
   const r = lastResults;
   if (!r) return;
   const label = dailyDay !== null ? 'Daily ' + new Date(dailyDay*86400000).toISOString().slice(0,10) : 'Stage ' + r.def.id;
-  const text = 'Boltbound · ' + label + ' · ' + r.def.name + ' in ' + r.time.toFixed(2) + 's · ' + r.bestChain + '× chain. Can you beat it?';
+  const text = 'Boltbound · ' + label + ' · ' + r.def.name + ' in ' + r.time.toFixed(2) + 's · ' + r.bestChain + '× chain' + (r.relic ? ' · ' + r.relic.toUpperCase() + ' RELIC' : '') + ' · ' + (r.tokens || 0) + '/' + (r.totalTokens || 0) + ' tokens. Can you beat it?';
   const url = location.origin + '/';
   await shareRun('btnShare', text, url);
 });

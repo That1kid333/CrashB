@@ -29,6 +29,11 @@
           <path d="M6 3h12l4 6-10 12L2 9z" fill="#6fe3ff" stroke="#d9fbff" stroke-width="1.4"/>
           <path d="M2 9h20M9 3l3 6 3-6M9 9l3 12 3-12" fill="none" stroke="#2a9fd0" stroke-width="1"/>
         </symbol>
+        <symbol id="i-relic" viewBox="0 0 24 24">
+          <circle cx="12" cy="9" r="6.2" fill="currentColor" stroke="#fff7e6" stroke-width="1.4"/>
+          <path d="M8 14l-2 7 6-3 6 3-2-7" fill="currentColor" stroke="#fff7e6" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M12 5.6l1.1 2.3 2.5.3-1.9 1.7.5 2.5L12 11.2 9.8 12.4l.5-2.5-1.9-1.7 2.5-.3z" fill="#0b1736"/>
+        </symbol>
         <symbol id="i-lock" viewBox="0 0 24 24">
           <rect x="5" y="10" width="14" height="11" rx="2" fill="currentColor"/>
           <path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/>
@@ -83,7 +88,7 @@
             <button id="btnJump" class="action-btn jump" aria-label="Jump">JUMP</button>
           </div>
         </div>
-        <div id="desktopHint">WASD / Arrows move · SPACE double jump · F hold to fire · E spin · ESC pause</div>
+        <div id="desktopHint">WASD / Arrows move · SPACE double jump · F hold to fire · E spin (in air: dive slam) · ESC pause</div>
       </div>
 
       <!-- Title -->
@@ -126,7 +131,7 @@
         <div class="island-tabs" id="islandTabs"></div>
         <div class="island-banner" id="islandBanner"></div>
         <div class="level-grid" id="levelGrid"></div>
-        <footer class="map-foot">Break every crate in a stage to earn its gem. Stages unlock in order.</footer>
+        <footer class="map-foot">Smash every crate for the gem · Beat par for gold, silver or bronze relics · Find 3 hidden courier tokens.</footer>
       </section>
 
       <!-- Co-op lobby -->
@@ -187,6 +192,10 @@
             <svg class="icon gem"><use href="#i-gem"/></svg>
             <span id="gemLabel">GEM EARNED</span>
           </div>
+          <div id="relicWrap" class="gem-wrap relic-wrap none">
+            <svg class="icon relic"><use href="#i-relic"/></svg>
+            <span id="relicLabel">BEAT PAR FOR A RELIC</span>
+          </div>
           <div class="stats-grid">
             <div class="stat"><small>TIME</small><b id="statTime">0:00</b></div>
             <div class="stat"><small>BOLTS</small><b id="statFruit">0</b></div>
@@ -226,14 +235,16 @@
             <div>
               <h3>Reach the gold gate</h3>
               <p>Steer with the stick or WASD / arrows. Tap Jump or Space twice for a jet jump. Run over green arrows for an automatic launch.</p>
+              <h3>Read the hazards</h3>
+              <p>Steam vents glow amber before they blow. Piston crushers shake, then slam. Turrets charge up before firing. Time your jump or pick a lane.</p>
               <h3>Break the blockade</h3>
-              <p>Hold Fire or F to chain shots. Spin or E smashes nearby targets. Dodge red TNT. Spin into bosses when they wobble.</p>
+              <p>Hold Fire or F to chain shots. Spin or E smashes nearby targets; tap it in mid-air to dive-slam a shockwave. Dodge red TNT. Spin into bosses when they wobble.</p>
             </div>
             <div>
               <h3>Overdrive</h3>
               <p>Chain five hits within three seconds of each other for five seconds of six-target shots and magnetic pickups. Fly close to a teammate for six-target shots anytime.</p>
               <h3>Chase a perfect run</h3>
-              <p>Blue crates grant shields. Collect 100 bolts for a life. Smash all crates for a gem. Daily Run rotates at midnight UTC and has its own record.</p>
+              <p>Blue crates grant shields. Collect 100 bolts for a life. Smash all crates for the gem. Beat the par time for a bronze, silver or gold relic. Hunt down 3 hidden tokens each stage. Daily Run rotates at midnight UTC and has its own record.</p>
             </div>
           </div>
           <button id="btnHowClose" class="btn primary">GOT IT</button>
