@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#ff7a1a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CrashB" />
+    <meta name="description" content="Crash Bandicoot: a fan-made, mobile-first 3D platformer tribute with all 28 stages and two-phone co-op." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Crash Bandicoot — Mobile Tribute</title>
+  </head>
+  <body class="touch-auto">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-fruit" viewBox="0 0 24 24">
+          <path fill="#ff9a2e" d="M12 6c5 0 8 3.6 8 8.2C20 18.6 16.5 22 12 22S4 18.6 4 14.2C4 9.6 7 6 12 6z"/>
+          <path fill="#3fbf4a" d="M12 7c0-3 2-5 5-5 0 3-2 5-5 5z"/>
+        </symbol>
+        <symbol id="i-mask" viewBox="0 0 24 24">
+          <path fill="#7bd14a" d="M12 2c6 0 9 4 9 10s-3 10-9 10S3 18 3 12 6 2 12 2z"/>
+          <circle cx="8.5" cy="10" r="2.2" fill="#ffe37a"/><circle cx="15.5" cy="10" r="2.2" fill="#ffe37a"/>
+          <circle cx="8.5" cy="10" r="1" fill="#20140a"/><circle cx="15.5" cy="10" r="1" fill="#20140a"/>
+          <path fill="#f4e9c8" d="M7 15h10v3H7z"/><path fill="#20140a" d="M9 15h1v3H9zm4 0h1v3h-1z"/>
+        </symbol>
+        <symbol id="i-life" viewBox="0 0 24 24">
+          <circle cx="12" cy="9" r="6" fill="#ff8a24"/>
+          <path fill="#2857d8" d="M5 16h14v6H5z"/>
+          <circle cx="9" cy="8" r="1.5" fill="#fff"/><circle cx="15" cy="8" r="1.5" fill="#fff"/>
+          <circle cx="9" cy="8" r=".7" fill="#111"/><circle cx="15" cy="8" r=".7" fill="#111"/>
+        </symbol>
+        <symbol id="i-crate" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="18" height="18" rx="2" fill="#c78a4c" stroke="#7a4a22" stroke-width="2"/>
+          <path d="M6 6l12 12M18 6L6 18" stroke="#7a4a22" stroke-width="1.6"/>
+        </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/>
+          <path d="M12 7v6l4 2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </symbol>
+        <symbol id="i-gem" viewBox="0 0 24 24">
+          <path d="M6 3h12l4 6-10 12L2 9z" fill="#6fe3ff" stroke="#d9fbff" stroke-width="1.4"/>
+          <path d="M2 9h20M9 3l3 6 3-6M9 9l3 12 3-12" fill="none" stroke="#2a9fd0" stroke-width="1"/>
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="11" rx="2" fill="currentColor"/>
+          <path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/>
+        </symbol>
+      </defs>
+    </svg>
+
+    <div id="app">
+      <canvas id="game"></canvas>
+      <div id="vignette"></div>
+
+      <!-- HUD -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="hud-group left">
+            <div class="hud-chip" title="Wumpa fruit"><svg class="icon"><use href="#i-fruit"/></svg><span id="hud-fruit">0</span></div>
+            <div class="hud-chip masks" id="hud-masks-chip" title="Aku Aku masks"><span id="hud-masks"></span></div>
+            <div class="hud-chip" title="Lives"><svg class="icon"><use href="#i-life"/></svg><span id="hud-lives">4</span></div>
+          </div>
+          <div class="hud-center">
+            <div id="hud-progress"><div id="hud-progress-fill"></div></div>
+            <div id="coopBadge" class="hidden"><span class="dot"></span><span id="coopBadgeText">CO-OP</span></div>
+          </div>
+          <div class="hud-group right">
+            <div class="hud-chip" title="Crates"><svg class="icon"><use href="#i-crate"/></svg><span id="hud-crates">0/0</span></div>
+            <div class="hud-chip" title="Time"><svg class="icon"><use href="#i-clock"/></svg><span id="hud-time">0:00</span></div>
+            <button id="btn-pause" class="hud-btn" aria-label="Pause">❚❚</button>
+          </div>
+        </div>
+
+        <div id="bossBar" class="hidden">
+          <div class="boss-name"><span id="bossName">BOSS</span><small id="bossTitle"></small></div>
+          <div class="boss-track"><div id="bossFill"></div></div>
+        </div>
+
+        <div id="levelBanner">
+          <div id="bannerKicker">ISLAND 1 · STAGE 1</div>
+          <div id="bannerTitle">N. Sanity Beach</div>
+        </div>
+
+        <div id="toast"></div>
+
+        <div id="touchControls">
+          <div id="joystick" aria-label="Move joystick">
+            <div class="joy-ring"></div>
+            <div id="joystickKnob"></div>
+          </div>
+          <div id="actionButtons">
+            <button id="btnSpin" class="action-btn spin" aria-label="Spin attack">SPIN</button>
+            <button id="btnJump" class="action-btn jump" aria-label="Jump">JUMP</button>
+          </div>
+        </div>
+        <div id="desktopHint">WASD / Arrows move · SPACE jump · E spin · ESC pause</div>
+      </div>
+
+      <!-- Title -->
+      <section id="titleScreen" class="screen">
+        <div class="title-wrap">
+          <div class="logo-kicker">MOBILE TRIBUTE</div>
+          <h1 class="logo"><span class="logo-crash">CRASH</span><span class="logo-bandicoot">BANDICOOT</span></h1>
+          <p class="tagline">Wumpa Island is calling. Run, jump, spin.</p>
+          <div class="title-buttons">
+            <button id="btnPlay" class="btn primary big">PLAY</button>
+            <button id="btnCoop" class="btn secondary">PLAY WITH FRIEND</button>
+            <div class="row">
+              <button id="btnHow" class="btn ghost">HOW TO PLAY</button>
+              <button id="btnSettings" class="btn ghost">SETTINGS</button>
+            </div>
+          </div>
+          <div class="title-progress" id="titleProgress"></div>
+        </div>
+        <div class="title-footer">Fan-made, code-generated tribute · 28 stages · works offline</div>
+      </section>
+
+      <!-- Stage select -->
+      <section id="mapScreen" class="screen hidden">
+        <header class="screen-head">
+          <button id="btnMapBack" class="btn ghost small">← TITLE</button>
+          <div class="head-title"><span>SELECT A STAGE</span><small id="mapProgressLabel"></small></div>
+          <button id="btnMapSettings" class="btn ghost small">SETTINGS</button>
+        </header>
+        <div class="island-tabs" id="islandTabs"></div>
+        <div class="island-banner" id="islandBanner"></div>
+        <div class="level-grid" id="levelGrid"></div>
+        <footer class="map-foot">Break every crate in a stage to earn its gem. Stages unlock in order.</footer>
+      </section>
+
+      <!-- Co-op lobby -->
+      <section id="coopScreen" class="screen hidden">
+        <header class="screen-head">
+          <button id="btnCoopBack" class="btn ghost small">← BACK</button>
+          <div class="head-title"><span>PLAY TOGETHER</span><small>Same stage. Two phones. One adventure.</small></div>
+          <span></span>
+        </header>
+        <div class="coop-wrap">
+          <div class="coop-tabs">
+            <button id="tabHost" class="coop-tab active">HOST A ROOM</button>
+            <button id="tabJoin" class="coop-tab">JOIN A ROOM</button>
+          </div>
+          <div id="coopHostPanel" class="coop-panel">
+            <label class="field-label" for="coopLevelSelect">Choose a stage</label>
+            <select id="coopLevelSelect" class="select"></select>
+            <button id="btnCreateRoom" class="btn primary">CREATE ROOM</button>
+            <div id="hostRoom" class="room-box hidden">
+              <div class="room-label">ROOM CODE</div>
+              <div id="roomCode" class="room-code">-----</div>
+              <div id="hostStatus" class="room-status">Waiting for your friend…</div>
+              <button id="btnStartCoop" class="btn primary" disabled>START STAGE</button>
+            </div>
+          </div>
+          <div id="coopJoinPanel" class="coop-panel hidden">
+            <label class="field-label" for="coopCodeInput">Room code</label>
+            <input id="coopCodeInput" class="code-input" maxlength="5" placeholder="ABCDE" autocapitalize="characters" autocomplete="off" spellcheck="false" inputmode="text" />
+            <button id="btnJoinRoom" class="btn primary">JOIN ROOM</button>
+            <div id="joinStatus" class="room-status">Ask your friend for their 5-letter code.</div>
+          </div>
+          <p class="coop-help">The phones connect directly to each other. If it can't connect, put both phones on the same Wi-Fi and try again.</p>
+        </div>
+      </section>
+
+      <!-- Pause -->
+      <div id="pauseScreen" class="overlay hidden">
+        <div class="card small-card">
+          <div class="card-kicker">PAUSED</div>
+          <h2 id="pauseTitle">N. Sanity Beach</h2>
+          <div class="stack">
+            <button id="btnResume" class="btn primary">RESUME</button>
+            <button id="btnRestart" class="btn secondary">RESTART STAGE</button>
+            <button id="btnPauseSettings" class="btn ghost">SETTINGS</button>
+            <button id="btnQuit" class="btn ghost">QUIT TO STAGE MAP</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Complete -->
+      <div id="completeScreen" class="overlay hidden">
+        <div class="card results-card">
+          <div class="card-kicker" id="completeKicker">STAGE CLEAR</div>
+          <h2 id="completeTitle">N. Sanity Beach</h2>
+          <div id="completeUnlock" class="unlock-line hidden"></div>
+          <div id="gemWrap" class="gem-wrap">
+            <svg class="icon gem"><use href="#i-gem"/></svg>
+            <span id="gemLabel">GEM EARNED</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><small>TIME</small><b id="statTime">0:00</b></div>
+            <div class="stat"><small>FRUIT</small><b id="statFruit">0</b></div>
+            <div class="stat"><small>CRATES</small><b id="statCrates">0/0</b></div>
+            <div class="stat"><small>LIVES</small><b id="statLives">4</b></div>
+          </div>
+          <div id="completeButtons" class="result-buttons">
+            <button id="btnNextLevel" class="btn primary">NEXT STAGE</button>
+            <button id="btnReplay" class="btn secondary">REPLAY</button>
+            <button id="btnToMap" class="btn ghost">STAGE MAP</button>
+          </div>
+          <div id="coopWait" class="room-status hidden">Waiting for the host to choose the next stage…</div>
+        </div>
+      </div>
+
+      <!-- Game over -->
+      <div id="gameoverScreen" class="overlay hidden">
+        <div class="card small-card">
+          <div class="card-kicker">GAME OVER</div>
+          <h2>WUMPA'D!</h2>
+          <p class="card-text">Out of lives. Shake it off and jump back in.</p>
+          <div class="stack">
+            <button id="btnRetry" class="btn primary">TRY AGAIN</button>
+            <button id="btnGameoverMap" class="btn ghost">STAGE MAP</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- How to play -->
+      <div id="howModal" class="overlay hidden">
+        <div class="card how-card">
+          <div class="card-kicker">HOW TO PLAY</div>
+          <h2>Spin, jump, repeat.</h2>
+          <div class="how-grid">
+            <div>
+              <h3>Touch</h3>
+              <p>Use the joystick on the left to move in 3D. Tap <b>JUMP</b> to leap and <b>SPIN</b> to attack.</p>
+              <h3>Keyboard</h3>
+              <p><b>WASD / Arrows</b> move · <b>Space</b> jump · <b>E</b> or <b>Shift</b> spin · <b>Esc</b> pause.</p>
+            </div>
+            <div>
+              <h3>Crash rules</h3>
+              <ul>
+                <li><b>Crates:</b> spin or stomp them. Bounce crates launch you high.</li>
+                <li><b>TNT:</b> starts a 3-second fuse. Clear the blast or hop away.</li>
+                <li><b>Aku Aku mask crates</b> absorb one hit. Three masks stack.</li>
+                <li><b>Checkpoints</b> save your respawn spot.</li>
+                <li><b>Gems</b> are awarded for breaking every crate in a stage.</li>
+                <li><b>Bosses</b> can only be hurt while dizzy. Dodge their attack, then spin in.</li>
+              </ul>
+            </div>
+          </div>
+          <button id="btnHowClose" class="btn primary">GOT IT</button>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div id="settingsModal" class="overlay hidden">
+        <div class="card small-card">
+          <div class="card-kicker">SETTINGS</div>
+          <h2>Make it yours</h2>
+          <div class="setting-row"><span>Music</span><button id="setMusic" class="toggle" aria-pressed="true">ON</button></div>
+          <div class="setting-row"><span>Sound effects</span><button id="setSfx" class="toggle" aria-pressed="true">ON</button></div>
+          <div class="setting-row"><span>Touch controls</span>
+            <div class="segmented" id="setTouch">
+              <button data-v="auto">AUTO</button><button data-v="on">ON</button><button data-v="off">OFF</button>
+            </div>
+          </div>
+          <div class="setting-row"><span>Graphics</span>
+            <div class="segmented" id="setQuality">
+              <button data-v="low">LOW</button><button data-v="auto">AUTO</button><button data-v="high">HIGH</button>
+            </div>
+          </div>
+          <button id="btnSettingsClose" class="btn primary">CLOSE</button>
+        </div>
+      </div>
+
+      <div id="loadingVeil" class="hidden"><div class="spinner"></div><span>LOADING…</span></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

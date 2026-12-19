@@ -1,0 +1,17 @@
+{
+  "name": "Crash Bandicoot — Mobile Tribute",
+  "short_name": "CrashB",
+  "description": "A fan-made, mobile-first 3D platformer tribute with all 28 stages and two-phone co-op.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0a1226",
+  "theme_color": "#ff7a1a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
